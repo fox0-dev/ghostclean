@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="Remova metadados EXIF, localização GPS e aplique censura em fotos e capturas de tela direto no navegador." />
+  <meta property="og:title" content="GhostClean - Remoção de EXIF e Censura de Imagens" />
+  <meta property="og:description" content="Verifique coordenadas GPS ocultas, limpe cabeçalhos EXIF e aplique tarja ou mosaico localmente." />
+  <meta property="og:type" content="website" />
+  <meta name="theme-color" content="#111111" />
+  <link rel="icon" type="image/svg+xml" href="icon.svg" />
+  <link rel="manifest" href="manifest.json" />
+  <title>GhostClean - Limpeza de EXIF e Censura</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <input type="file" id="fileInput" accept="image/*" hidden />
+
+  <header class="site-nav">
+    <div class="nav-inner">
+      <div class="wordmark-group">
+        <button type="button" id="brandHomeBtn" class="wordmark" title="Voltar ao início">
+          <span class="redaction-mark" aria-hidden="true"></span>
+          GHOSTCLEAN
+        </button>
+        <span class="mono-tag">LOCAL</span>
+      </div>
+
+      <nav class="nav-links">
+        <button type="button" id="offlineModalBtn" class="text-link">
+          <span id="installBtnLabel">Usar offline</span>
+        </button>
+        <button type="button" id="shareLinkBtn" class="text-link">
+          <span id="shareLinkText">Copiar link</span>
+        </button>
+        <a href="https://github.com/fox0-dev/ghostclean" target="_blank" rel="noopener" class="text-link">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="landing-container" id="landingView">
+    <div class="landing-grid">
+      <div class="landing-copy">
+        <p class="eyebrow">PRIVACIDADE DE ARQUIVOS / SEM UPLOAD</p>
+        <h1>Limpe rastros ocultos antes de enviar uma foto ou documento.</h1>
+        <p class="lead">
+          Fotos de celular e prints costumam guardar coordenadas GPS, modelo do aparelho, horário exato e dados de edição escondidos no arquivo. Veja o que está gravado, oculte partes sensíveis e baixe uma cópia limpa.
+        </p>
+
+        <div class="cta-row">
+          <label for="fileInput" class="btn-ink">Escolher imagem</label>
+          <button type="button" id="demoExifBtn" class="btn-outline">Testar com recibo de exemplo</button>
+        </div>
+
+        <dl class="spec-strip">
+          <div>
+            <dt>LEITURA DE BYTES</dt>
+            <dd>Inspeciona tabelas TIFF, EXIF, GPS, XMP e blocos extras em JPG, PNG e WebP.</dd>
+          </div>
+          <div>
+            <dt>CENSURA DIRETA</dt>
+            <dd>Mosaico, desfoque e tarja gravados nos pixels, sem possibilidade de reversão.</dd>
+          </div>
+          <div>
+            <dt>100% NO NAVEGADOR</dt>
+            <dd>Seus arquivos não passam por nenhum servidor externo.</dd>
+          </div>
+        </dl>
+      </div>
+
+      <div class="drop-tray" id="dropZone">
+        <span class="reg-mark tl">+</span>
+        <span class="reg-mark tr">+</span>
+        <span class="reg-mark bl">+</span>
+        <span class="reg-mark br">+</span>
+
+        <div class="tray-inner">
+          <div class="tray-icon" aria-hidden="true">
+            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+              <polyline points="14 2 14 8 20 8"/>
+              <line x1="9" y1="15" x2="15" y2="15"/>
+            </svg>
+          </div>
+          <p class="tray-title">Solte uma imagem ou print aqui</p>
+          <p class="tray-sub">Ou cole direto com <kbd>Ctrl</kbd> + <kbd>V</kbd></p>
+          <div class="tray-formats">JPG / PNG / WEBP / BMP / GIF</div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <section class="workbench hidden" id="workbenchView">
+    <div class="command-bar">
+      <div class="cmd-group">
+        <label for="fileInput" class="cmd-btn">Trocar imagem</label>
+        <span class="cmd-divider"></span>
+
+        <div class="inline-switch" id="toolShapeGroup" role="group">
+          <button type="button" class="sw-btn active" data-shape="rect">Área</button>
+          <button type="button" class="sw-btn" data-shape="brush">Traço</button>
+        </div>
+
+        <div class="inline-switch" id="effectTypeGroup" role="group">
+          <button type="button" class="sw-btn active" data-effect="pixelate">Mosaico</button>
+          <button type="button" class="sw-btn" data-effect="blur">Desfoque</button>
+          <button type="button" class="sw-btn" data-effect="solid">Tarja</button>
+        </div>
+
+        <div class="inline-slider" id="strengthWrap">
+          <label for="strengthSlider">Força</label>
+          <input type="range" id="strengthSlider" min="8" max="48" value="18" />
+          <span class="mono-val" id="strengthVal">18</span>
+        </div>
+
+        <div class="inline-slider hidden" id="brushSizeRow">
+          <label for="brushSizeSlider">Pincel</label>
+          <input type="range" id="brushSizeSlider" min="12" max="110" value="36" />
+          <span class="mono-val" id="brushSizeVal">36</span>
+        </div>
+
+        <span class="cmd-divider"></span>
+        <button type="button" id="undoBtn" class="cmd-btn" disabled title="Ctrl+Z">Desfazer</button>
+        <button type="button" id="clearRedactionsBtn" class="cmd-btn" disabled>Limpar</button>
+      </div>
+
+      <div class="cmd-export">
+        <label class="anon-check" title="Troca nomes como IMG_2026_WhatsApp por um código aleatório">
+          <input type="checkbox" id="anonNameToggle" checked />
+          <span>Nome anônimo</span>
+        </label>
+
+        <select id="exportFormatSelect" class="cmd-select" aria-label="Formato">
+          <option value="image/png">PNG</option>
+          <option value="image/jpeg">JPEG</option>
+          <option value="image/webp">WebP</option>
+        </select>
+
+        <button type="button" id="downloadBtn" class="btn-ink btn-sm" disabled>
+          Baixar limpa
+        </button>
+      </div>
+    </div>
+
+    <div class="desk-layout" id="workbenchDropZone">
+      <aside class="ledger">
+        <div class="ledger-section">
+          <div class="ledger-head">
+            <span class="ledger-label">ARQUIVO</span>
+            <span class="mono-dim" id="fileMetaLine">-</span>
+          </div>
+          <div class="status-banner" id="scanStatusBanner">
+            <span class="status-dot" id="scanStatusDot"></span>
+            <strong id="scanStatusText">Analisando...</strong>
+          </div>
+        </div>
+
+        <div class="ledger-section grow">
+          <div class="ledger-head">
+            <span class="ledger-label">DADOS OCULTOS ENCONTRADOS</span>
+          </div>
+          <div class="ledger-rows" id="metadataBox"></div>
+        </div>
+
+        <div class="ledger-footer" id="cleanGuaranteeBanner">
+          Ao salvar, o arquivo é recriado do zero apenas com os pixels visíveis, descartando EXIF, GPS e miniaturas antigas.
+        </div>
+      </aside>
+
+      <div class="drafting-board">
+        <div class="canvas-holder">
+          <canvas id="editorCanvas"></canvas>
+        </div>
+        <div class="board-caption">
+          Arraste sobre a imagem para cobrir CPF, chaves PIX, placas, endereços ou rostos.
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <div class="modal-backdrop hidden" id="offlineModal">
+    <div class="modal-sheet" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+      <div class="sheet-top">
+        <h2 id="modalTitle">Usar no PC sem internet</h2>
+        <button type="button" class="sheet-close" id="closeModalBtn">Fechar</button>
+      </div>
+
+      <p class="sheet-intro">Escolha qualquer uma das duas formas abaixo. Não precisa instalar programas pesados:</p>
+
+      <div class="sheet-block">
+        <div class="sheet-num">01</div>
+        <div>
+          <h3>Instalar pelo navegador</h3>
+          <p id="pwaInstallHint">Cria um atalho no computador e salva os arquivos para abrir mesmo sem conexão.</p>
+          <button type="button" id="pwaInstallTriggerBtn" class="btn-ink btn-sm">Instalar aplicativo</button>
+        </div>
+      </div>
+
+      <div class="sheet-block">
+        <div class="sheet-num">02</div>
+        <div>
+          <h3>Baixar pasta pronta (.ZIP)</h3>
+          <p>Baixe o .ZIP, clique com o botão direito em <strong>Extrair tudo</strong> e abra o arquivo <strong>abrir.bat</strong> (ou <strong>index.html</strong>).</p>
+          <a href="https://github.com/fox0-dev/ghostclean/archive/refs/heads/main.zip" target="_blank" rel="noopener" class="btn-outline btn-sm">Baixar .ZIP</a>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast-stack" id="toastContainer"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
