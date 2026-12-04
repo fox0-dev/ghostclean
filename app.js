@@ -3,20 +3,30 @@ const el = {
   brandHomeBtn: document.getElementById('brandHomeBtn'),
   demoExifBtn: document.getElementById('demoExifBtn'),
   downloadBtn: document.getElementById('downloadBtn'),
+  shareImageBtn: document.getElementById('shareImageBtn'),
   shareLinkBtn: document.getElementById('shareLinkBtn'),
   shareLinkText: document.getElementById('shareLinkText'),
   offlineModalBtn: document.getElementById('offlineModalBtn'),
   installBtnLabel: document.getElementById('installBtnLabel'),
   offlineModal: document.getElementById('offlineModal'),
   closeModalBtn: document.getElementById('closeModalBtn'),
+  iosInstallBlock: document.getElementById('iosInstallBlock'),
+  pwaInstallBlock: document.getElementById('pwaInstallBlock'),
+  pwaBlockTitle: document.getElementById('pwaBlockTitle'),
   pwaInstallTriggerBtn: document.getElementById('pwaInstallTriggerBtn'),
   pwaInstallHint: document.getElementById('pwaInstallHint'),
+  zipDownloadBlock: document.getElementById('zipDownloadBlock'),
   toastContainer: document.getElementById('toastContainer'),
   landingView: document.getElementById('landingView'),
   workbenchView: document.getElementById('workbenchView'),
   dropZone: document.getElementById('dropZone'),
   workbenchDropZone: document.getElementById('workbenchDropZone'),
+  canvasViewport: document.getElementById('canvasViewport'),
+  canvasHolder: document.getElementById('canvasHolder'),
   editorCanvas: document.getElementById('editorCanvas'),
+  zoomInBtn: document.getElementById('zoomInBtn'),
+  zoomOutBtn: document.getElementById('zoomOutBtn'),
+  zoomResetBtn: document.getElementById('zoomResetBtn'),
   undoBtn: document.getElementById('undoBtn'),
   clearRedactionsBtn: document.getElementById('clearRedactionsBtn'),
   fileMetaLine: document.getElementById('fileMetaLine'),
@@ -33,7 +43,52 @@ const el = {
   brushSizeVal: document.getElementById('brushSizeVal'),
   anonNameToggle: document.getElementById('anonNameToggle'),
   exportFormatSelect: document.getElementById('exportFormatSelect'),
+  webpOption: document.getElementById('webpOption'),
 };
+
+const env = (() => {
+  const ua = navigator.userAgent || '';
+  const isIOS =
+    /iPad|iPhone|iPod/.test(ua) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const isAndroid = /Android/i.test(ua);
+  const isStandalone =
+    window.matchMedia?.('(display-mode: standalone)').matches ||
+    window.navigator.standalone === true;
+
+  let supportsWebpEncode = false;
+  try {
+    const probe = document.createElement('canvas');
+    probe.width = 1;
+    probe.height = 1;
+    supportsWebpEncode = probe.toDataURL('image/webp').startsWith('data:image/webp');
+  } catch {
+    supportsWebpEncode = false;
+  }
+
+  let canShareFiles = false;
+  try {
+    if (typeof navigator.canShare === 'function' && typeof File === 'function') {
+      const testFile = new File([new Uint8Array([0])], 'probe.png', { type: 'image/png' });
+      canShareFiles = navigator.canShare({ files: [testFile] });
+    }
+  } catch {
+    canShareFiles = false;
+  }
+
+  return {
+    isIOS,
+    isAndroid,
+    isMobile: isIOS || isAndroid,
+    isStandalone,
+    supportsWebpEncode,
+    canShareFiles,
+  };
+})();
+
+// Limite seguro de pixels por canvas para evitar estouro de memoria no WebKit/iOS em fotos de 24MP-48MP
+const MAX_CANVAS_SIDE = 4096;
+const MAX_CANVAS_PIXELS = 12582912;
 
 const state = {
   img: null,
@@ -47,6 +102,12 @@ const state = {
   activeAction: null,
 };
 
+const view = {
+  zoom: 1,
+  panX: 0,
+  panY: 0,
+};
+
 const baseCanvas = document.createElement('canvas');
 const committedCanvas = document.createElement('canvas');
 const effectCanvas = document.createElement('canvas');
@@ -57,6 +118,30 @@ const scratchB = document.createElement('canvas');
 
 let rafId = 0;
 let lastRenderedPointIdx = 0;
+
+function releaseTempCanvases() {
+  effectCanvas.width = 1;
+  effectCanvas.height = 1;
+  strokeMaskCanvas.width = 1;
+  strokeMaskCanvas.height = 1;
+  strokeCompCanvas.width = 1;
+  strokeCompCanvas.height = 1;
+  scratchA.width = 1;
+  scratchA.height = 1;
+  scratchB.width = 1;
+  scratchB.height = 1;
+}
+
+function ensureStrokeCanvases(w, h) {
+  if (strokeMaskCanvas.width !== w || strokeMaskCanvas.height !== h) {
+    strokeMaskCanvas.width = w;
+    strokeMaskCanvas.height = h;
+  }
+  if (strokeCompCanvas.width !== w || strokeCompCanvas.height !== h) {
+    strokeCompCanvas.width = w;
+    strokeCompCanvas.height = h;
+  }
+}
 
 function showToast(msg, isError = false) {
   const div = document.createElement('div');
@@ -70,13 +155,40 @@ function showToast(msg, isError = false) {
   }, 2600);
 }
 
+if (!env.supportsWebpEncode && el.webpOption) {
+  el.webpOption.remove();
+}
+
+if (env.canShareFiles && el.shareImageBtn) {
+  el.shareImageBtn.classList.remove('hidden');
+}
+
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
   navigator.serviceWorker.register('./sw.js').catch(() => {});
 }
 
-if (location.protocol === 'file:') {
-  el.offlineModalBtn?.classList.add('hidden');
+function configureInstallExperience() {
+  if (location.protocol === 'file:' || env.isStandalone) {
+    el.offlineModalBtn?.classList.add('hidden');
+    return;
+  }
+
+  if (env.isIOS) {
+    el.iosInstallBlock?.classList.remove('hidden');
+    el.pwaInstallBlock?.classList.add('hidden');
+    el.zipDownloadBlock?.classList.add('hidden');
+  } else if (env.isAndroid) {
+    el.iosInstallBlock?.classList.add('hidden');
+    el.pwaInstallBlock?.classList.remove('hidden');
+    el.zipDownloadBlock?.classList.add('hidden');
+    if (el.pwaBlockTitle) el.pwaBlockTitle.textContent = 'Instalar no Android';
+    if (el.pwaInstallHint) {
+      el.pwaInstallHint.textContent =
+        'Adiciona o GhostClean na gaveta de aplicativos, funciona offline e permite receber fotos pelo menu Compartilhar da Galeria.';
+    }
+  }
 }
+configureInstallExperience();
 
 let deferredInstallPrompt = null;
 window.addEventListener('beforeinstallprompt', (e) => {
@@ -87,7 +199,8 @@ window.addEventListener('beforeinstallprompt', (e) => {
 
 window.addEventListener('appinstalled', () => {
   deferredInstallPrompt = null;
-  el.offlineModal.classList.add('hidden');
+  el.offlineModal?.classList.add('hidden');
+  el.offlineModalBtn?.classList.add('hidden');
   showToast('Aplicativo instalado.');
 });
 
@@ -102,10 +215,85 @@ el.pwaInstallTriggerBtn?.addEventListener('click', async () => {
     deferredInstallPrompt.prompt();
     await deferredInstallPrompt.userChoice;
     deferredInstallPrompt = null;
+    return;
+  }
+  if (env.isAndroid) {
+    el.pwaInstallHint.innerHTML =
+      'Toque no menu de <strong>3 pontos</strong> do navegador e selecione <strong>Instalar aplicativo</strong> ou <strong>Adicionar à tela inicial</strong>.';
   } else {
     el.pwaInstallHint.innerHTML =
       'Abra o menu do navegador no canto superior direito e clique em <strong>Instalar página como aplicativo</strong>, ou baixe o .ZIP abaixo.';
   }
+});
+
+function clampPan() {
+  if (view.zoom <= 1.005) {
+    view.zoom = 1;
+    view.panX = 0;
+    view.panY = 0;
+    return;
+  }
+  const vpW = el.canvasViewport?.clientWidth || 320;
+  const vpH = el.canvasViewport?.clientHeight || 320;
+  const maxX = Math.max(80, (vpW * (view.zoom - 1)) * 0.65);
+  const maxY = Math.max(80, (vpH * (view.zoom - 1)) * 0.65);
+  view.panX = Math.max(-maxX, Math.min(maxX, view.panX));
+  view.panY = Math.max(-maxY, Math.min(maxY, view.panY));
+}
+
+function applyViewportTransform() {
+  clampPan();
+  if (el.canvasHolder) {
+    el.canvasHolder.style.transform =
+      view.zoom === 1 && view.panX === 0 && view.panY === 0
+        ? ''
+        : `translate3d(${view.panX.toFixed(1)}px, ${view.panY.toFixed(1)}px, 0) scale(${view.zoom.toFixed(3)})`;
+  }
+  if (el.zoomResetBtn) {
+    el.zoomResetBtn.textContent = `${Math.round(view.zoom * 100)}%`;
+  }
+}
+
+function setZoom(nextZoom) {
+  const clamped = Math.max(1, Math.min(5, nextZoom));
+  if (clamped === 1) {
+    view.zoom = 1;
+    view.panX = 0;
+    view.panY = 0;
+  } else {
+    const ratio = clamped / view.zoom;
+    view.panX *= ratio;
+    view.panY *= ratio;
+    view.zoom = clamped;
+  }
+  applyViewportTransform();
+}
+
+function resetZoom() {
+  view.zoom = 1;
+  view.panX = 0;
+  view.panY = 0;
+  applyViewportTransform();
+}
+
+el.zoomInBtn?.addEventListener('click', () => setZoom(view.zoom * 1.35));
+el.zoomOutBtn?.addEventListener('click', () => setZoom(view.zoom / 1.35));
+el.zoomResetBtn?.addEventListener('click', resetZoom);
+
+el.canvasViewport?.addEventListener(
+  'wheel',
+  (e) => {
+    if (!state.img) return;
+    e.preventDefault();
+    const factor = e.deltaY < 0 ? 1.15 : 1 / 1.15;
+    setZoom(view.zoom * factor);
+  },
+  { passive: false }
+);
+
+// Bloqueia zoom nativo de pagina inteira do Safari ao fazer pinca sobre a mesa de edicao
+['gesturestart', 'gesturechange'].forEach((evt) => {
+  el.canvasViewport?.addEventListener(evt, (e) => e.preventDefault(), { passive: false });
 });
 
 el.brandHomeBtn?.addEventListener('click', () => {
@@ -113,34 +301,43 @@ el.brandHomeBtn?.addEventListener('click', () => {
   state.img = null;
   state.redactions = [];
   state.activeAction = null;
+  resetZoom();
+  releaseTempCanvases();
+  baseCanvas.width = 1;
+  baseCanvas.height = 1;
+  committedCanvas.width = 1;
+  committedCanvas.height = 1;
   el.workbenchView.classList.add('hidden');
   el.landingView.classList.remove('hidden');
 });
 
-function readAscii(view, offset, length) {
+function readAscii(viewData, offset, length) {
   let out = '';
-  const max = Math.min(view.byteLength, offset + length);
+  const max = Math.min(viewData.byteLength, offset + length);
   for (let i = offset; i < max; i++) {
-    const code = view.getUint8(i);
+    const code = viewData.getUint8(i);
     if (code === 0) break;
     if (code >= 32 && code <= 126) out += String.fromCharCode(code);
   }
   return out.trim();
 }
 
-function parseTiffSection(view, tiffStart) {
+function parseTiffSection(viewData, tiffStart) {
   const findings = [];
-  if (tiffStart + 8 > view.byteLength) return findings;
+  if (tiffStart < 0 || tiffStart + 8 > viewData.byteLength) return findings;
 
-  const byteOrder = view.getUint16(tiffStart, false);
+  const byteOrder = viewData.getUint16(tiffStart, false);
   const little = byteOrder === 0x4949;
   if (!little && byteOrder !== 0x4D4D) return findings;
 
-  const getU16 = (off) => (off + 2 <= view.byteLength ? view.getUint16(off, little) : 0);
-  const getU32 = (off) => (off + 4 <= view.byteLength ? view.getUint32(off, little) : 0);
+  const magic = viewData.getUint16(tiffStart + 2, little);
+  if (magic !== 42) return findings;
+
+  const getU16 = (off) => (off + 2 <= viewData.byteLength ? viewData.getUint16(off, little) : 0);
+  const getU32 = (off) => (off + 4 <= viewData.byteLength ? viewData.getUint32(off, little) : 0);
 
   const readRational = (off) => {
-    if (off + 8 > view.byteLength) return 0;
+    if (off + 8 > viewData.byteLength) return 0;
     const num = getU32(off);
     const den = getU32(off + 4);
     return den === 0 ? 0 : num / den;
@@ -149,8 +346,8 @@ function parseTiffSection(view, tiffStart) {
   const readStringEntry = (count, valueOffsetField) => {
     if (count <= 0 || count > 512) return '';
     const strOffset = count <= 4 ? valueOffsetField : tiffStart + getU32(valueOffsetField);
-    if (strOffset < 0 || strOffset >= view.byteLength) return '';
-    return readAscii(view, strOffset, count);
+    if (strOffset < 0 || strOffset >= viewData.byteLength) return '';
+    return readAscii(viewData, strOffset, count);
   };
 
   const meta = {};
@@ -159,12 +356,12 @@ function parseTiffSection(view, tiffStart) {
 
   const parseIfd = (ifdRelOffset, mode) => {
     const dirStart = tiffStart + ifdRelOffset;
-    if (dirStart + 2 > view.byteLength) return;
+    if (dirStart < 0 || dirStart + 2 > viewData.byteLength) return;
     const entries = Math.min(120, getU16(dirStart));
 
     for (let i = 0; i < entries; i++) {
       const entryOff = dirStart + 2 + i * 12;
-      if (entryOff + 12 > view.byteLength) break;
+      if (entryOff + 12 > viewData.byteLength) break;
 
       const tag = getU16(entryOff);
       const type = getU16(entryOff + 2);
@@ -232,46 +429,106 @@ function parseTiffSection(view, tiffStart) {
   return findings;
 }
 
+function scanIsoBmffMetadata(buffer, viewData) {
+  const findings = [];
+  const bytes = new Uint8Array(buffer);
+  const limit = bytes.length - 16;
+  let foundExifBlock = false;
+  let foundXmp = false;
+
+  for (let i = 0; i < limit; i++) {
+    // Procura assinatura "Exif\0\0" seguida de cabecalho TIFF ("II" ou "MM") em containers HEIC/HEIF/AVIF
+    if (
+      bytes[i] === 0x45 &&
+      bytes[i + 1] === 0x78 &&
+      bytes[i + 2] === 0x69 &&
+      bytes[i + 3] === 0x66 &&
+      bytes[i + 4] === 0x00 &&
+      bytes[i + 5] === 0x00
+    ) {
+      const tiffPos = i + 6;
+      const b0 = bytes[tiffPos];
+      const b1 = bytes[tiffPos + 1];
+      if ((b0 === 0x49 && b1 === 0x49) || (b0 === 0x4D && b1 === 0x4D)) {
+        const parsed = parseTiffSection(viewData, tiffPos);
+        findings.push(...parsed);
+        foundExifBlock = true;
+        i += 64;
+      }
+    } else if (
+      !foundXmp &&
+      bytes[i] === 0x68 && // 'h' -> "http://ns.adobe.com/xap"
+      bytes[i + 7] === 0x6E &&
+      readAscii(viewData, i, 24) === 'http://ns.adobe.com/xap/'
+    ) {
+      foundXmp = true;
+    }
+  }
+
+  if (foundExifBlock && findings.length === 0) {
+    findings.push({ key: 'BLOCO EXIF (HEIF/AVIF)', val: 'Metadados de câmera presentes', risk: true });
+  }
+  if (foundXmp) {
+    findings.push({ key: 'DADOS XMP', val: 'Histórico de edição presente', risk: true });
+  }
+
+  return findings;
+}
+
+function deduplicateFindings(list) {
+  const seen = new Set();
+  const unique = [];
+  for (const item of list) {
+    const sig = `${item.key}::${item.val}`;
+    if (!seen.has(sig)) {
+      seen.add(sig);
+      unique.push(item);
+    }
+  }
+  return unique;
+}
+
 function inspectBinaryMetadata(buffer, fileName) {
-  const view = new DataView(buffer);
+  const viewData = new DataView(buffer);
   const findings = [];
 
-  if (/whatsapp|telegram|screenshot|captura|img_\d{6,}|pxl_\d{6,}|\d{4}-\d{2}-\d{2}/i.test(fileName)) {
+  if (/whatsapp|telegram|screenshot|captura|img_\d{3,}|dsc_\d{3,}|pxl_\d{6,}|\d{4}-\d{2}-\d{2}/i.test(fileName)) {
     findings.push({
       key: 'NOME DO ARQUIVO',
-      val: `${fileName} (entrega origem/data)`,
+      val: `${fileName} (entrega origem/padrão do aparelho)`,
       risk: true,
     });
   }
 
-  if (view.byteLength > 4 && view.getUint16(0, false) === 0xFFD8) {
+  // JPEG
+  if (viewData.byteLength > 4 && viewData.getUint16(0, false) === 0xFFD8) {
     let offset = 2;
     let hasXmp = false;
     let hasIptc = false;
 
-    while (offset + 4 <= view.byteLength) {
-      if (view.getUint8(offset) !== 0xFF) break;
-      const marker = view.getUint8(offset + 1);
+    while (offset + 4 <= viewData.byteLength) {
+      if (viewData.getUint8(offset) !== 0xFF) break;
+      const marker = viewData.getUint8(offset + 1);
       if (marker === 0xDA || marker === 0xD9) break;
 
-      const segLen = view.getUint16(offset + 2, false);
-      if (segLen < 2 || offset + 2 + segLen > view.byteLength) break;
+      const segLen = viewData.getUint16(offset + 2, false);
+      if (segLen < 2 || offset + 2 + segLen > viewData.byteLength) break;
 
       if (marker === 0xE1) {
-        const header = readAscii(view, offset + 4, 6);
+        const header = readAscii(viewData, offset + 4, 6);
         if (header === 'Exif') {
-          const exifFindings = parseTiffSection(view, offset + 10);
+          const exifFindings = parseTiffSection(viewData, offset + 10);
           findings.push(...exifFindings);
           if (exifFindings.length === 0) {
             findings.push({ key: 'BLOCO EXIF', val: `${segLen} bytes gravados`, risk: true });
           }
-        } else if (readAscii(view, offset + 4, 28).includes('ns.adobe.com/xap')) {
+        } else if (readAscii(viewData, offset + 4, 28).includes('ns.adobe.com/xap')) {
           hasXmp = true;
         }
       } else if (marker === 0xED) {
         hasIptc = true;
       } else if (marker === 0xFE) {
-        const comment = readAscii(view, offset + 4, Math.min(80, segLen - 2));
+        const comment = readAscii(viewData, offset + 4, Math.min(80, segLen - 2));
         if (comment) findings.push({ key: 'COMENTÁRIO JPEG', val: comment, risk: true });
       }
 
@@ -282,20 +539,21 @@ function inspectBinaryMetadata(buffer, fileName) {
     if (hasIptc) findings.push({ key: 'DADOS IPTC', val: 'Cabeçalho editorial presente', risk: true });
   }
 
-  if (view.byteLength > 8 && view.getUint32(0, false) === 0x89504E47) {
+  // PNG
+  if (viewData.byteLength > 8 && viewData.getUint32(0, false) === 0x89504E47) {
     let offset = 8;
     let textChunks = 0;
-    while (offset + 8 <= view.byteLength) {
-      const len = view.getUint32(offset, false);
-      const type = readAscii(view, offset + 4, 4);
-      if (type === 'eXIf' && offset + 8 + len <= view.byteLength) {
-        findings.push(...parseTiffSection(view, offset + 8));
+    while (offset + 8 <= viewData.byteLength) {
+      const len = viewData.getUint32(offset, false);
+      const type = readAscii(viewData, offset + 4, 4);
+      if (type === 'eXIf' && offset + 8 + len <= viewData.byteLength) {
+        findings.push(...parseTiffSection(viewData, offset + 8));
       } else if (type === 'tEXt' || type === 'iTXt' || type === 'zTXt') {
         textChunks++;
       } else if (type === 'tIME' && len >= 7) {
-        const yr = view.getUint16(offset + 8, false);
-        const mo = String(view.getUint8(offset + 10)).padStart(2, '0');
-        const dy = String(view.getUint8(offset + 11)).padStart(2, '0');
+        const yr = viewData.getUint16(offset + 8, false);
+        const mo = String(viewData.getUint8(offset + 10)).padStart(2, '0');
+        const dy = String(viewData.getUint8(offset + 11)).padStart(2, '0');
         findings.push({ key: 'DATA PNG (tIME)', val: `${dy}/${mo}/${yr}`, risk: true });
       }
       if (type === 'IEND') break;
@@ -306,14 +564,15 @@ function inspectBinaryMetadata(buffer, fileName) {
     }
   }
 
-  if (view.byteLength > 12 && readAscii(view, 0, 4) === 'RIFF' && readAscii(view, 8, 4) === 'WEBP') {
+  // WebP
+  if (viewData.byteLength > 12 && readAscii(viewData, 0, 4) === 'RIFF' && readAscii(viewData, 8, 4) === 'WEBP') {
     let offset = 12;
-    while (offset + 8 <= view.byteLength) {
-      const fourCC = readAscii(view, offset, 4);
-      const chunkSize = view.getUint32(offset + 4, true);
-      if (fourCC === 'EXIF' && offset + 8 + chunkSize <= view.byteLength) {
-        const start = readAscii(view, offset + 8, 4) === 'Exif' ? offset + 14 : offset + 8;
-        findings.push(...parseTiffSection(view, start));
+    while (offset + 8 <= viewData.byteLength) {
+      const fourCC = readAscii(viewData, offset, 4);
+      const chunkSize = viewData.getUint32(offset + 4, true);
+      if (fourCC === 'EXIF' && offset + 8 + chunkSize <= viewData.byteLength) {
+        const start = readAscii(viewData, offset + 8, 4) === 'Exif' ? offset + 14 : offset + 8;
+        findings.push(...parseTiffSection(viewData, start));
       } else if (fourCC.trim() === 'XMP') {
         findings.push({ key: 'XMP WEBP', val: `${chunkSize} bytes`, risk: true });
       }
@@ -321,7 +580,15 @@ function inspectBinaryMetadata(buffer, fileName) {
     }
   }
 
-  return findings;
+  // ISO-BMFF: HEIC, HEIF e AVIF (padrao de fotos nativas no iPhone/iPad e celulares recentes)
+  if (viewData.byteLength > 16 && readAscii(viewData, 4, 4) === 'ftyp') {
+    const brand = readAscii(viewData, 8, 4).toLowerCase();
+    if (/^(heic|heix|hevc|hevx|mif1|msf1|avif|avis)$/.test(brand)) {
+      findings.push(...scanIsoBmffMetadata(buffer, viewData));
+    }
+  }
+
+  return deduplicateFindings(findings);
 }
 
 function renderMetadataReport(findings) {
@@ -332,7 +599,8 @@ function renderMetadataReport(findings) {
     el.scanStatusText.textContent = 'Nenhum rastro oculto detectado';
     const note = document.createElement('p');
     note.className = 'empty-ledger-note';
-    note.textContent = 'Não há coordenadas GPS nem dados EXIF neste arquivo. Você ainda pode usar as ferramentas acima para cobrir informações na imagem.';
+    note.textContent =
+      'Não há coordenadas GPS nem dados EXIF neste arquivo. Você ainda pode usar as ferramentas acima para cobrir informações na imagem.';
     el.metadataBox.appendChild(note);
     return;
   }
@@ -369,50 +637,65 @@ function renderMetadataReport(findings) {
   }
 }
 
-function syncCanvasDimensions(w, h) {
+function syncPrimaryCanvases(w, h) {
   baseCanvas.width = w;
   baseCanvas.height = h;
   committedCanvas.width = w;
   committedCanvas.height = h;
-  effectCanvas.width = w;
-  effectCanvas.height = h;
-  strokeMaskCanvas.width = w;
-  strokeMaskCanvas.height = h;
-  strokeCompCanvas.width = w;
-  strokeCompCanvas.height = h;
   el.editorCanvas.width = w;
   el.editorCanvas.height = h;
+  releaseTempCanvases();
+}
+
+function computeSafeDimensions(rawW, rawH) {
+  const sideRatio = MAX_CANVAS_SIDE / Math.max(rawW, rawH);
+  const areaRatio = Math.sqrt(MAX_CANVAS_PIXELS / Math.max(1, rawW * rawH));
+  const scale = Math.min(1, sideRatio, areaRatio);
+  return {
+    w: Math.max(1, Math.round(rawW * scale)),
+    h: Math.max(1, Math.round(rawH * scale)),
+    scaled: scale < 0.999,
+  };
 }
 
 async function loadImageFile(file) {
   if (!file) return;
-  if (!file.type.startsWith('image/')) {
-    showToast('Formato inválido. Use JPG, PNG, WebP, BMP ou GIF.', true);
+  const fileName = file.name || 'imagem.jpg';
+  const isImageMime = Boolean(file.type && file.type.startsWith('image/'));
+  const isImageExt = /\.(jpe?g|png|webp|gif|bmp|heic|heif|avif|tiff?)$/i.test(fileName);
+
+  if (!isImageMime && !isImageExt) {
+    showToast('Formato inválido. Use JPG, PNG, WebP, HEIC ou AVIF.', true);
     return;
   }
 
   try {
     const buffer = await file.arrayBuffer();
-    const findings = inspectBinaryMetadata(buffer, file.name);
+    const findings = inspectBinaryMetadata(buffer, fileName);
     const sizeKB = Math.max(1, Math.round(file.size / 1024));
+    const isHeicLike = /\.(heic|heif)$/i.test(fileName) || /image\/hei[cf]/i.test(file.type || '');
 
     const url = URL.createObjectURL(file);
     const img = new Image();
     img.onload = () => {
       URL.revokeObjectURL(url);
-      const W = img.naturalWidth;
-      const H = img.naturalHeight;
+      const rawW = img.naturalWidth;
+      const rawH = img.naturalHeight;
+      const { w: W, h: H, scaled } = computeSafeDimensions(rawW, rawH);
 
       state.img = img;
-      state.originalName = file.name.replace(/\.[^/.]+$/, '') || 'documento';
+      state.originalName = fileName.replace(/\.[^/.]+$/, '') || 'documento';
       state.redactions = [];
       state.activeAction = null;
+      resetZoom();
 
-      syncCanvasDimensions(W, H);
+      syncPrimaryCanvases(W, H);
 
       const bctx = baseCanvas.getContext('2d');
       bctx.clearRect(0, 0, W, H);
-      bctx.drawImage(img, 0, 0);
+      bctx.imageSmoothingEnabled = true;
+      bctx.imageSmoothingQuality = 'high';
+      bctx.drawImage(img, 0, 0, W, H);
 
       const cctx = committedCanvas.getContext('2d');
       cctx.clearRect(0, 0, W, H);
@@ -422,18 +705,25 @@ async function loadImageFile(file) {
       ectx.clearRect(0, 0, W, H);
       ectx.drawImage(committedCanvas, 0, 0);
 
-      el.fileMetaLine.textContent = `${W}x${H}px / ${sizeKB} KB`;
+      el.fileMetaLine.textContent = scaled
+        ? `${W}x${H}px (orig. ${rawW}x${rawH}) / ${sizeKB} KB`
+        : `${W}x${H}px / ${sizeKB} KB`;
 
       renderMetadataReport(findings);
       el.landingView.classList.add('hidden');
       el.workbenchView.classList.remove('hidden');
       el.downloadBtn.disabled = false;
+      if (el.shareImageBtn) el.shareImageBtn.disabled = false;
 
       updateHistoryButtons();
     };
     img.onerror = () => {
       URL.revokeObjectURL(url);
-      showToast('Erro ao abrir a imagem.', true);
+      if (isHeicLike) {
+        showToast('Este navegador não decodifica HEIC nativamente (suportado no Safari/iOS).', true);
+      } else {
+        showToast('Erro ao abrir a imagem.', true);
+      }
     };
     img.src = url;
   } catch {
@@ -445,6 +735,14 @@ el.fileInput.addEventListener('change', (e) => {
   const file = e.target.files?.[0];
   if (file) loadImageFile(file);
   el.fileInput.value = '';
+});
+
+el.dropZone?.addEventListener('click', () => el.fileInput.click());
+el.dropZone?.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' || e.key === ' ') {
+    e.preventDefault();
+    el.fileInput.click();
+  }
 });
 
 window.addEventListener('paste', (e) => {
@@ -477,6 +775,32 @@ window.addEventListener('paste', (e) => {
     if (file) loadImageFile(file);
   });
 });
+
+// Consome foto enviada pelo menu Compartilhar do Android (Web Share Target)
+(async function consumeSharedImageIfPresent() {
+  if (!('caches' in window)) return;
+  const params = new URLSearchParams(window.location.search);
+  if (params.get('shared') !== '1') return;
+
+  history.replaceState({}, '', window.location.pathname);
+
+  try {
+    const cache = await caches.open('ghostclean-share-temp');
+    const res = await cache.match('./__shared_file__');
+    if (!res) return;
+    await cache.delete('./__shared_file__');
+
+    const blob = await res.blob();
+    const rawName = res.headers.get('X-File-Name') || 'compartilhada.jpg';
+    const fileName = decodeURIComponent(rawName);
+    const sharedFile = new File([blob], fileName, {
+      type: res.headers.get('Content-Type') || blob.type || 'image/jpeg',
+    });
+    loadImageFile(sharedFile);
+  } catch {
+    showToast('Não foi possível abrir o arquivo compartilhado.', true);
+  }
+})();
 
 function buildDemoExifSegment() {
   const makeStr = 'Apple\0';
@@ -555,11 +879,11 @@ el.demoExifBtn?.addEventListener('click', () => {
   ctx.fillRect(150, 50, 620, 68);
 
   ctx.fillStyle = '#ffffff';
-  ctx.font = '700 18px Inter, Segoe UI, sans-serif';
+  ctx.font = '700 18px Inter, -apple-system, Segoe UI, sans-serif';
   ctx.fillText('COMPROVANTE DE TRANSFERÊNCIA  /  EXEMPLO', 182, 90);
 
   ctx.fillStyle = '#555550';
-  ctx.font = '500 14px Inter, Segoe UI, sans-serif';
+  ctx.font = '500 14px Inter, -apple-system, Segoe UI, sans-serif';
   ctx.fillText('Arraste sobre os campos abaixo para testar mosaico, desfoque ou tarja:', 182, 158);
 
   const fields = [
@@ -580,15 +904,17 @@ el.demoExifBtn?.addEventListener('click', () => {
     ctx.stroke();
 
     ctx.fillStyle = '#767670';
-    ctx.font = '700 11px Consolas, monospace';
+    ctx.font = '700 11px Menlo, Consolas, monospace';
     ctx.fillText(k, 182, y);
 
     ctx.fillStyle = '#111111';
-    ctx.font = '600 15px Consolas, monospace';
+    ctx.font = '600 15px Menlo, Consolas, monospace';
     ctx.fillText(v, 390, y);
   });
 
   c.toBlob(async (blob) => {
+    c.width = 1;
+    c.height = 1;
     if (!blob) return;
     const rawJpg = new Uint8Array(await blob.arrayBuffer());
     const exifSeg = buildDemoExifSegment();
@@ -604,10 +930,14 @@ el.demoExifBtn?.addEventListener('click', () => {
   }, 'image/jpeg', 0.95);
 });
 
-// Pré-calcula o efeito na GPU usando downscale em etapas (sem CSS filter lento no pointermove)
+// Pre-calcula o efeito usando downscale em etapas (compativel com Safari iOS onde ctx.filter nao funciona)
 function prepareEffectFromSource(sourceCanvas, effectType, strength) {
   const W = sourceCanvas.width;
   const H = sourceCanvas.height;
+  if (effectCanvas.width !== W || effectCanvas.height !== H) {
+    effectCanvas.width = W;
+    effectCanvas.height = H;
+  }
   const ectx = effectCanvas.getContext('2d');
   ectx.clearRect(0, 0, W, H);
 
@@ -630,10 +960,11 @@ function prepareEffectFromSource(sourceCanvas, effectType, strength) {
 
     ectx.imageSmoothingEnabled = false;
     ectx.drawImage(scratchA, 0, 0, sW, sH, 0, 0, W, H);
+    scratchA.width = 1;
+    scratchA.height = 1;
     return;
   }
 
-  // Desfoque rápido em 2 estágios via interpolação de hardware (muito mais leve que CSS blur)
   const factor = Math.max(5, Math.round(strength * 0.85 * (Math.max(W, H) / 900)));
   const midW = Math.max(4, Math.round(W / Math.max(2, factor * 0.4)));
   const midH = Math.max(4, Math.round(H / Math.max(2, factor * 0.4)));
@@ -658,6 +989,11 @@ function prepareEffectFromSource(sourceCanvas, effectType, strength) {
   ectx.imageSmoothingEnabled = true;
   ectx.imageSmoothingQuality = 'high';
   ectx.drawImage(scratchA, 0, 0, midW, midH, 0, 0, W, H);
+
+  scratchA.width = 1;
+  scratchA.height = 1;
+  scratchB.width = 1;
+  scratchB.height = 1;
 }
 
 function drawActiveFrame() {
@@ -694,7 +1030,6 @@ function drawActiveFrame() {
     return;
   }
 
-  // Traço incremental: desenha apenas o novo trecho e atualiza só a caixa suja (dirty rect)
   const pts = act.points;
   const mctx = strokeMaskCanvas.getContext('2d');
   mctx.lineCap = 'round';
@@ -779,6 +1114,7 @@ function bakeSingleActionToCommitted(act) {
 
   if (act.shape === 'brush' && act.points.length > 0) {
     prepareEffectFromSource(committedCanvas, act.effect, act.strength);
+    ensureStrokeCanvases(W, H);
     const mctx = strokeMaskCanvas.getContext('2d');
     mctx.clearRect(0, 0, W, H);
     mctx.lineCap = 'round';
@@ -818,6 +1154,8 @@ function rebuildAllFromHistory() {
     bakeSingleActionToCommitted(act);
   }
 
+  releaseTempCanvases();
+
   const ectx = el.editorCanvas.getContext('2d');
   ectx.clearRect(0, 0, W, H);
   ectx.drawImage(committedCanvas, 0, 0);
@@ -833,15 +1171,82 @@ function getCanvasCoords(e) {
   };
 }
 
-el.editorCanvas.addEventListener('pointerdown', (e) => {
+// Controle unificado de ponteiros: suporta censura com 1 dedo, modo Mover e pinca de 2 dedos
+const activePointers = new Map();
+let pinchSession = null;
+let panSession = null;
+
+function cancelUncommittedAction() {
+  if (!state.activeAction) return;
+  if (rafId) {
+    cancelAnimationFrame(rafId);
+    rafId = 0;
+  }
+  state.activeAction = null;
+  releaseTempCanvases();
+  if (state.img) {
+    el.editorCanvas.getContext('2d').drawImage(committedCanvas, 0, 0);
+  }
+}
+
+function getTwoPointerMetrics() {
+  const pts = Array.from(activePointers.values());
+  const a = pts[0];
+  const b = pts[1];
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  return {
+    dist: Math.max(8, Math.hypot(dx, dy)),
+    midX: (a.x + b.x) / 2,
+    midY: (a.y + b.y) / 2,
+  };
+}
+
+el.canvasViewport?.addEventListener('pointerdown', (e) => {
   if (!state.img) return;
+  if (e.pointerType === 'mouse' && e.button !== 0) return;
+
+  activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  try {
+    el.canvasViewport.setPointerCapture(e.pointerId);
+  } catch {}
+
+  if (activePointers.size >= 2) {
+    // Segundo dedo tocou a tela: cancela traco inicial acidental e inicia pinca de zoom/movimento
+    cancelUncommittedAction();
+    panSession = null;
+    const m = getTwoPointerMetrics();
+    pinchSession = {
+      startDist: m.dist,
+      startMidX: m.midX,
+      startMidY: m.midY,
+      startZoom: view.zoom,
+      startPanX: view.panX,
+      startPanY: view.panY,
+    };
+    return;
+  }
+
+  if (state.shape === 'pan') {
+    panSession = {
+      startX: e.clientX,
+      startY: e.clientY,
+      startPanX: view.panX,
+      startPanY: view.panY,
+    };
+    return;
+  }
+
+  if (e.target !== el.editorCanvas) return;
+
   const pt = getCanvasCoords(e);
   const W = el.editorCanvas.width;
   const H = el.editorCanvas.height;
   const scaleRef = Math.max(W, H) / 1000;
 
-  // Gera o mapa de mosaico/desfoque uma única vez no clique inicial
-  prepareEffectFromSource(committedCanvas, state.effect, state.strength);
+  if (state.effect !== 'solid') {
+    prepareEffectFromSource(committedCanvas, state.effect, state.strength);
+  }
 
   if (state.shape === 'rect') {
     state.activeAction = {
@@ -854,6 +1259,7 @@ el.editorCanvas.addEventListener('pointerdown', (e) => {
       y2: pt.y,
     };
   } else {
+    ensureStrokeCanvases(W, H);
     strokeMaskCanvas.getContext('2d').clearRect(0, 0, W, H);
     strokeCompCanvas.getContext('2d').clearRect(0, 0, W, H);
     lastRenderedPointIdx = 0;
@@ -867,10 +1273,31 @@ el.editorCanvas.addEventListener('pointerdown', (e) => {
     };
     if (!rafId) rafId = requestAnimationFrame(drawActiveFrame);
   }
-  try { el.editorCanvas.setPointerCapture(e.pointerId); } catch {}
 });
 
-el.editorCanvas.addEventListener('pointermove', (e) => {
+el.canvasViewport?.addEventListener('pointermove', (e) => {
+  if (!activePointers.has(e.pointerId)) return;
+  activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+  if (activePointers.size >= 2 && pinchSession) {
+    const m = getTwoPointerMetrics();
+    const nextZoom = Math.max(1, Math.min(5, pinchSession.startZoom * (m.dist / pinchSession.startDist)));
+    const ratio = nextZoom / pinchSession.startZoom;
+    view.zoom = nextZoom;
+    view.panX = pinchSession.startPanX * ratio + (m.midX - pinchSession.startMidX);
+    view.panY = pinchSession.startPanY * ratio + (m.midY - pinchSession.startMidY);
+    applyViewportTransform();
+    return;
+  }
+
+  if (panSession && activePointers.size === 1) {
+    if (view.zoom <= 1) return;
+    view.panX = panSession.startPanX + (e.clientX - panSession.startX);
+    view.panY = panSession.startPanY + (e.clientY - panSession.startY);
+    applyViewportTransform();
+    return;
+  }
+
   if (!state.activeAction) return;
   const pt = getCanvasCoords(e);
 
@@ -888,40 +1315,53 @@ el.editorCanvas.addEventListener('pointermove', (e) => {
   if (!rafId) rafId = requestAnimationFrame(drawActiveFrame);
 });
 
-['pointerup', 'pointercancel'].forEach((evt) => {
-  el.editorCanvas.addEventListener(evt, () => {
-    if (!state.activeAction) return;
-    if (rafId) {
-      cancelAnimationFrame(rafId);
-      drawActiveFrame();
-    }
+function handlePointerEnd(e) {
+  activePointers.delete(e.pointerId);
 
-    const act = state.activeAction;
-    state.activeAction = null;
+  if (activePointers.size < 2) {
+    pinchSession = null;
+  }
+  if (activePointers.size === 0) {
+    panSession = null;
+  }
 
-    if (act.shape === 'rect') {
-      if (Math.abs(act.x2 - act.x1) >= 4 && Math.abs(act.y2 - act.y1) >= 4) {
-        state.redactions.push(act);
-        const x = Math.round(Math.min(act.x1, act.x2));
-        const y = Math.round(Math.min(act.y1, act.y2));
-        const w = Math.round(Math.abs(act.x2 - act.x1));
-        const h = Math.round(Math.abs(act.y2 - act.y1));
-        const cctx = committedCanvas.getContext('2d');
-        if (act.effect === 'solid') {
-          cctx.fillStyle = '#111111';
-          cctx.fillRect(x, y, w, h);
-        } else {
-          cctx.drawImage(effectCanvas, x, y, w, h, x, y, w, h);
-        }
-      }
-      el.editorCanvas.getContext('2d').drawImage(committedCanvas, 0, 0);
-    } else if (act.points.length > 0) {
+  if (!state.activeAction || activePointers.size > 0) return;
+
+  if (rafId) {
+    cancelAnimationFrame(rafId);
+    drawActiveFrame();
+  }
+
+  const act = state.activeAction;
+  state.activeAction = null;
+
+  if (act.shape === 'rect') {
+    if (Math.abs(act.x2 - act.x1) >= 4 && Math.abs(act.y2 - act.y1) >= 4) {
       state.redactions.push(act);
-      committedCanvas.getContext('2d').drawImage(el.editorCanvas, 0, 0);
+      const x = Math.round(Math.min(act.x1, act.x2));
+      const y = Math.round(Math.min(act.y1, act.y2));
+      const w = Math.round(Math.abs(act.x2 - act.x1));
+      const h = Math.round(Math.abs(act.y2 - act.y1));
+      const cctx = committedCanvas.getContext('2d');
+      if (act.effect === 'solid') {
+        cctx.fillStyle = '#111111';
+        cctx.fillRect(x, y, w, h);
+      } else {
+        cctx.drawImage(effectCanvas, x, y, w, h, x, y, w, h);
+      }
     }
+    el.editorCanvas.getContext('2d').drawImage(committedCanvas, 0, 0);
+  } else if (act.points.length > 0) {
+    state.redactions.push(act);
+    committedCanvas.getContext('2d').drawImage(el.editorCanvas, 0, 0);
+  }
 
-    updateHistoryButtons();
-  });
+  releaseTempCanvases();
+  updateHistoryButtons();
+}
+
+['pointerup', 'pointercancel'].forEach((evt) => {
+  el.canvasViewport?.addEventListener(evt, handlePointerEnd);
 });
 
 function updateHistoryButtons() {
@@ -960,6 +1400,7 @@ el.toolShapeGroup.addEventListener('click', (e) => {
   btn.classList.add('active');
   state.shape = btn.dataset.shape;
   el.brushSizeRow.classList.toggle('hidden', state.shape !== 'brush');
+  el.editorCanvas.classList.toggle('pan-mode', state.shape === 'pan');
 });
 
 el.effectTypeGroup.addEventListener('click', (e) => {
@@ -987,13 +1428,29 @@ el.exportFormatSelect.addEventListener('change', () => {
 
 el.shareLinkBtn?.addEventListener('click', async () => {
   const url = window.location.href.startsWith('http')
-    ? window.location.href
+    ? window.location.origin + window.location.pathname
     : 'https://fox0-dev.github.io/ghostclean/';
+
+  if (env.isMobile && typeof navigator.share === 'function') {
+    try {
+      await navigator.share({
+        title: 'GhostClean',
+        text: 'Limpeza local de metadados EXIF, GPS e censura de imagens no navegador.',
+        url,
+      });
+      return;
+    } catch (err) {
+      if (err && err.name === 'AbortError') return;
+    }
+  }
+
   try {
     await navigator.clipboard.writeText(url);
     el.shareLinkText.textContent = 'Copiado';
     showToast('Link copiado.');
-    setTimeout(() => { el.shareLinkText.textContent = 'Copiar link'; }, 2000);
+    setTimeout(() => {
+      el.shareLinkText.textContent = 'Compartilhar site';
+    }, 2000);
   } catch {
     prompt('Copie o link abaixo:', url);
   }
@@ -1005,50 +1462,93 @@ function randomHex(len = 6) {
   return Array.from(arr, (b) => b.toString(16).padStart(2, '0')).join('').slice(0, len);
 }
 
-el.downloadBtn.addEventListener('click', () => {
-  if (!state.img) return;
+function buildCleanExport() {
+  return new Promise((resolve) => {
+    const outCanvas = document.createElement('canvas');
+    outCanvas.width = committedCanvas.width;
+    outCanvas.height = committedCanvas.height;
+    const octx = outCanvas.getContext('2d');
 
-  const outCanvas = document.createElement('canvas');
-  outCanvas.width = committedCanvas.width;
-  outCanvas.height = committedCanvas.height;
-  const octx = outCanvas.getContext('2d');
-  if (state.format === 'image/jpeg') {
-    octx.fillStyle = '#ffffff';
-    octx.fillRect(0, 0, outCanvas.width, outCanvas.height);
-  }
-  octx.drawImage(committedCanvas, 0, 0);
+    if (state.format === 'image/jpeg') {
+      octx.fillStyle = '#ffffff';
+      octx.fillRect(0, 0, outCanvas.width, outCanvas.height);
+    }
+    octx.drawImage(committedCanvas, 0, 0);
 
-  const extMap = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp' };
+    const extMap = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp' };
 
-  const triggerSave = (blob, mime) => {
-    const ext = extMap[mime] || 'png';
-    const baseName = el.anonNameToggle.checked
-      ? `doc_${randomHex(6)}`
-      : `${state.originalName}_limpo`;
-    const fileName = `${baseName}.${ext}`;
-
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = fileName;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 3000);
-    showToast(`Salvo sem metadados: ${fileName}`);
-  };
-
-  outCanvas.toBlob(
-    (blob) => {
-      if (blob) {
-        triggerSave(blob, state.format);
-      } else {
-        outCanvas.toBlob((pngBlob) => {
-          if (pngBlob) triggerSave(pngBlob, 'image/png');
-        }, 'image/png', 1.0);
+    const finalize = (blob, fallbackMime) => {
+      outCanvas.width = 1;
+      outCanvas.height = 1;
+      if (!blob) {
+        resolve(null);
+        return;
       }
-    },
-    state.format,
-    0.96
-  );
+      const actualMime = blob.type || fallbackMime;
+      const ext = extMap[actualMime] || 'png';
+      const baseName = el.anonNameToggle.checked
+        ? `doc_${randomHex(6)}`
+        : `${state.originalName}_limpo`;
+      resolve({
+        blob,
+        mime: actualMime,
+        fileName: `${baseName}.${ext}`,
+      });
+    };
+
+    outCanvas.toBlob(
+      (blob) => {
+        if (blob) {
+          finalize(blob, state.format);
+        } else {
+          outCanvas.toBlob((pngBlob) => finalize(pngBlob, 'image/png'), 'image/png', 1.0);
+        }
+      },
+      state.format,
+      0.95
+    );
+  });
+}
+
+el.downloadBtn.addEventListener('click', async () => {
+  if (!state.img) return;
+  const result = await buildCleanExport();
+  if (!result) {
+    showToast('Falha ao gerar imagem limpa.', true);
+    return;
+  }
+
+  const url = URL.createObjectURL(result.blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = result.fileName;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+  showToast(`Salvo sem metadados: ${result.fileName}`);
+});
+
+el.shareImageBtn?.addEventListener('click', async () => {
+  if (!state.img) return;
+  const result = await buildCleanExport();
+  if (!result) {
+    showToast('Falha ao preparar imagem.', true);
+    return;
+  }
+
+  try {
+    const cleanFile = new File([result.blob], result.fileName, { type: result.mime });
+    if (navigator.canShare && navigator.canShare({ files: [cleanFile] })) {
+      await navigator.share({
+        files: [cleanFile],
+        title: result.fileName,
+      });
+    } else {
+      el.downloadBtn.click();
+    }
+  } catch (err) {
+    if (err && err.name === 'AbortError') return;
+    showToast('Não foi possível abrir o compartilhamento.', true);
+  }
 });

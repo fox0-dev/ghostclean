@@ -2,19 +2,24 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="description" content="Remova metadados EXIF, localização GPS e aplique censura em fotos e capturas de tela direto no navegador." />
   <meta property="og:title" content="GhostClean - Remoção de EXIF e Censura de Imagens" />
   <meta property="og:description" content="Verifique coordenadas GPS ocultas, limpe cabeçalhos EXIF e aplique tarja ou mosaico localmente." />
   <meta property="og:type" content="website" />
   <meta name="theme-color" content="#111111" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="GhostClean" />
   <link rel="icon" type="image/svg+xml" href="icon.svg" />
+  <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png" />
   <link rel="manifest" href="manifest.json" />
   <title>GhostClean - Limpeza de EXIF e Censura</title>
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
-  <input type="file" id="fileInput" accept="image/*" hidden />
+  <input type="file" id="fileInput" accept="image/*,.heic,.heif,.avif" hidden />
 
   <header class="site-nav">
     <div class="nav-inner">
@@ -28,10 +33,10 @@
 
       <nav class="nav-links">
         <button type="button" id="offlineModalBtn" class="text-link">
-          <span id="installBtnLabel">Usar offline</span>
+          <span id="installBtnLabel">Instalar app</span>
         </button>
         <button type="button" id="shareLinkBtn" class="text-link">
-          <span id="shareLinkText">Copiar link</span>
+          <span id="shareLinkText">Compartilhar site</span>
         </button>
         <a href="https://github.com/fox0-dev/ghostclean" target="_blank" rel="noopener" class="text-link">GitHub</a>
       </nav>
@@ -44,31 +49,31 @@
         <p class="eyebrow">PRIVACIDADE DE ARQUIVOS / SEM UPLOAD</p>
         <h1>Limpe rastros ocultos antes de enviar uma foto ou documento.</h1>
         <p class="lead">
-          Fotos de celular e prints costumam guardar coordenadas GPS, modelo do aparelho, horário exato e dados de edição escondidos no arquivo. Veja o que está gravado, oculte partes sensíveis e baixe uma cópia limpa.
+          Fotos de celular e prints costumam guardar coordenadas GPS, modelo do aparelho, horário exato e dados de edição escondidos no arquivo. Veja o que está gravado, oculte partes sensíveis e salve uma cópia limpa.
         </p>
 
         <div class="cta-row">
-          <label for="fileInput" class="btn-ink">Escolher imagem</label>
+          <label for="fileInput" class="btn-ink">Escolher foto ou arquivo</label>
           <button type="button" id="demoExifBtn" class="btn-outline">Testar com recibo de exemplo</button>
         </div>
 
         <dl class="spec-strip">
           <div>
             <dt>LEITURA DE BYTES</dt>
-            <dd>Inspeciona tabelas TIFF, EXIF, GPS, XMP e blocos extras em JPG, PNG e WebP.</dd>
+            <dd>Inspeciona tabelas TIFF, EXIF, GPS, XMP e blocos extras em JPG, PNG, WebP e HEIC.</dd>
           </div>
           <div>
             <dt>CENSURA DIRETA</dt>
             <dd>Mosaico, desfoque e tarja gravados nos pixels, sem possibilidade de reversão.</dd>
           </div>
           <div>
-            <dt>100% NO NAVEGADOR</dt>
-            <dd>Seus arquivos não passam por nenhum servidor externo.</dd>
+            <dt>100% NO APARELHO</dt>
+            <dd>Funciona em iOS, Android e PC sem enviar imagens para nenhum servidor.</dd>
           </div>
         </dl>
       </div>
 
-      <div class="drop-tray" id="dropZone">
+      <div class="drop-tray" id="dropZone" role="button" tabindex="0" aria-label="Selecionar imagem para limpar">
         <span class="reg-mark tl">+</span>
         <span class="reg-mark tr">+</span>
         <span class="reg-mark bl">+</span>
@@ -82,9 +87,11 @@
               <line x1="9" y1="15" x2="15" y2="15"/>
             </svg>
           </div>
-          <p class="tray-title">Solte uma imagem ou print aqui</p>
-          <p class="tray-sub">Ou cole direto com <kbd>Ctrl</kbd> + <kbd>V</kbd></p>
-          <div class="tray-formats">JPG / PNG / WEBP / BMP / GIF</div>
+          <p class="tray-title desktop-only">Solte uma imagem aqui ou clique para abrir</p>
+          <p class="tray-title touch-only">Toque aqui para abrir da Galeria ou Arquivos</p>
+          <p class="tray-sub desktop-only">Ou cole direto com <kbd>Ctrl</kbd> + <kbd>V</kbd></p>
+          <p class="tray-sub touch-only">Processamento local na memória do celular</p>
+          <div class="tray-formats">JPG / PNG / WEBP / HEIC / AVIF</div>
         </div>
       </div>
     </div>
@@ -93,15 +100,16 @@
   <section class="workbench hidden" id="workbenchView">
     <div class="command-bar">
       <div class="cmd-group">
-        <label for="fileInput" class="cmd-btn">Trocar imagem</label>
+        <label for="fileInput" class="cmd-btn">Trocar</label>
         <span class="cmd-divider"></span>
 
-        <div class="inline-switch" id="toolShapeGroup" role="group">
+        <div class="inline-switch" id="toolShapeGroup" role="group" aria-label="Modo de interação">
           <button type="button" class="sw-btn active" data-shape="rect">Área</button>
           <button type="button" class="sw-btn" data-shape="brush">Traço</button>
+          <button type="button" class="sw-btn" data-shape="pan" title="Arrastar imagem ampliada">Mover</button>
         </div>
 
-        <div class="inline-switch" id="effectTypeGroup" role="group">
+        <div class="inline-switch" id="effectTypeGroup" role="group" aria-label="Tipo de censura">
           <button type="button" class="sw-btn active" data-effect="pixelate">Mosaico</button>
           <button type="button" class="sw-btn" data-effect="blur">Desfoque</button>
           <button type="button" class="sw-btn" data-effect="solid">Tarja</button>
@@ -131,10 +139,14 @@
         </label>
 
         <select id="exportFormatSelect" class="cmd-select" aria-label="Formato">
-          <option value="image/png">PNG</option>
           <option value="image/jpeg">JPEG</option>
-          <option value="image/webp">WebP</option>
+          <option value="image/png" selected>PNG</option>
+          <option value="image/webp" id="webpOption">WebP</option>
         </select>
+
+        <button type="button" id="shareImageBtn" class="btn-outline btn-sm hidden" disabled>
+          Compartilhar
+        </button>
 
         <button type="button" id="downloadBtn" class="btn-ink btn-sm" disabled>
           Baixar limpa
@@ -163,16 +175,28 @@
         </div>
 
         <div class="ledger-footer" id="cleanGuaranteeBanner">
-          Ao salvar, o arquivo é recriado do zero apenas com os pixels visíveis, descartando EXIF, GPS e miniaturas antigas.
+          Ao exportar, o arquivo é recriado do zero apenas com os pixels visíveis, descartando EXIF, GPS e miniaturas antigas.
         </div>
       </aside>
 
-      <div class="drafting-board">
-        <div class="canvas-holder">
-          <canvas id="editorCanvas"></canvas>
+      <div class="drafting-board" id="draftingBoard">
+        <div class="zoom-bar" aria-label="Controles de zoom">
+          <button type="button" class="zoom-btn" id="zoomOutBtn" aria-label="Reduzir zoom">-</button>
+          <button type="button" class="zoom-readout" id="zoomResetBtn" title="Restaurar tamanho padrão">100%</button>
+          <button type="button" class="zoom-btn" id="zoomInBtn" aria-label="Aumentar zoom">+</button>
         </div>
-        <div class="board-caption">
-          Arraste sobre a imagem para cobrir CPF, chaves PIX, placas, endereços ou rostos.
+
+        <div class="canvas-viewport" id="canvasViewport">
+          <div class="canvas-holder" id="canvasHolder">
+            <canvas id="editorCanvas"></canvas>
+          </div>
+        </div>
+
+        <div class="board-caption desktop-only">
+          Arraste sobre a imagem para cobrir CPF, chaves PIX, placas ou rostos. Use a roda do mouse ou os botões acima para dar zoom.
+        </div>
+        <div class="board-caption touch-only">
+          Arraste 1 dedo para censurar · Use 2 dedos em pinça para aproximar e mover.
         </div>
       </div>
     </div>
@@ -181,26 +205,38 @@
   <div class="modal-backdrop hidden" id="offlineModal">
     <div class="modal-sheet" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
       <div class="sheet-top">
-        <h2 id="modalTitle">Usar no PC sem internet</h2>
+        <h2 id="modalTitle">Instalar e usar sem internet</h2>
         <button type="button" class="sheet-close" id="closeModalBtn">Fechar</button>
       </div>
 
-      <p class="sheet-intro">Escolha qualquer uma das duas formas abaixo. Não precisa instalar programas pesados:</p>
+      <p class="sheet-intro">Depois de instalado, o GhostClean abre direto da sua tela inicial e funciona mesmo em modo avião:</p>
 
-      <div class="sheet-block">
-        <div class="sheet-num">01</div>
+      <div class="sheet-block hidden" id="iosInstallBlock">
+        <div class="sheet-num">iOS</div>
         <div>
-          <h3>Instalar pelo navegador</h3>
-          <p id="pwaInstallHint">Cria um atalho no computador e salva os arquivos para abrir mesmo sem conexão.</p>
+          <h3>Instalar no iPhone ou iPad (Safari)</h3>
+          <p>
+            1. Toque no botão <strong>Compartilhar</strong> na barra do Safari.<br />
+            2. Role a lista e selecione <strong>Adicionar à Tela de Início</strong>.<br />
+            3. Toque em <strong>Adicionar</strong> no canto superior direito.
+          </p>
+        </div>
+      </div>
+
+      <div class="sheet-block" id="pwaInstallBlock">
+        <div class="sheet-num">APP</div>
+        <div>
+          <h3 id="pwaBlockTitle">Instalar pelo navegador</h3>
+          <p id="pwaInstallHint">Adiciona o ícone na tela inicial do Android ou na área de trabalho do computador com cache offline.</p>
           <button type="button" id="pwaInstallTriggerBtn" class="btn-ink btn-sm">Instalar aplicativo</button>
         </div>
       </div>
 
-      <div class="sheet-block">
-        <div class="sheet-num">02</div>
+      <div class="sheet-block" id="zipDownloadBlock">
+        <div class="sheet-num">ZIP</div>
         <div>
-          <h3>Baixar pasta pronta (.ZIP)</h3>
-          <p>Baixe o .ZIP, clique com o botão direito em <strong>Extrair tudo</strong> e abra o arquivo <strong>abrir.bat</strong> (ou <strong>index.html</strong>).</p>
+          <h3>Versão portátil para computador (.ZIP)</h3>
+          <p>Baixe a pasta completa para abrir localmente em qualquer Windows, Mac ou Linux sem depender de rede.</p>
           <a href="https://github.com/fox0-dev/ghostclean/archive/refs/heads/main.zip" target="_blank" rel="noopener" class="btn-outline btn-sm">Baixar .ZIP</a>
         </div>
       </div>
