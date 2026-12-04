@@ -79,7 +79,7 @@ flowchart LR
     B --> C["Relatorio de Riscos (EXIF, GPS, XMP, tEXt)"]
     A --> D["Decodificacao Segura (Teto 12.5 MP WebKit)"]
     D --> E["Mesa de Censura (Mosaico, Desfoque, Tarja)"]
-    E --> F["Re-codificacao Pura (PNG, JPEG ou WebP)"]
+    E --> F["Re-codificacao Pura (JPEG, PNG, WebP ou PDF)"]
     F --> G["Saida Limpa (Download ou Share Nativo)"]
 ```
 
@@ -94,6 +94,7 @@ Selecione abaixo a plataforma que você está usando para ver os recursos espec�
 <br />
 
 - **Suporte nativo a `.HEIC`:** inspeciona blocos EXIF/GPS dentro de containers `ISO-BMFF` gerados pela câmera da Apple e abre arquivos vindos tanto da *Fototeca* quanto do app *Arquivos*.
+- **Exportação completa (`JPEG`, `PNG`, `WebP` e `PDF`):** como o WebKit do iOS não exporta WebP nativamente via `<canvas>`, o GhostClean inclui um codificador `VP8L` próprio em JavaScript puro para gerar `.webp` real também no iPhone e iPad, além de documentos `.pdf` sem metadados para comprovantes.
 - **Salvar direto no app Fotos:** toque no botão **Compartilhar** na barra inferior para abrir a folha nativa do iOS e escolher **Salvar Imagem** (ou enviar direto para WhatsApp, Telegram e AirDrop).
 - **Proteção contra crash em fotos de 24MP–48MP:** gerencia dinamicamente o limite de memória gráfica do WebKit e libera buffers auxiliares ao fim de cada traço.
 - **Instalar para uso offline:** no Safari, toque em **Compartilhar** -> **Adicionar à Tela de Início**. O GhostClean passa a abrir em tela cheia, respeitando áreas seguras do notch e da barra inferior.

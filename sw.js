@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ghostclean-v4';
+const CACHE_NAME = 'ghostclean-v5';
 const SHARE_CACHE = 'ghostclean-share-temp';
 const ASSETS = [
   './',

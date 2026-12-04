@@ -940,6 +940,13 @@ kbd {
   .text-link {
     font-size: 12px;
   }
+  .cmd-export {
+    gap: 6px;
+  }
+  .cmd-export .btn-sm {
+    padding: 8px 10px;
+    font-size: 12px;
+  }
   .anon-check span {
     font-size: 11.5px;
   }

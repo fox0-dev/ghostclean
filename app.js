@@ -98,6 +98,8 @@ const state = {
   strength: 18,
   brushSize: 36,
   format: 'image/png',
+  userPickedFormat: false,
+  exporting: false,
   redactions: [],
   activeAction: null,
 };
@@ -153,10 +155,6 @@ function showToast(msg, isError = false) {
     div.style.transition = 'opacity 0.2s';
     setTimeout(() => div.remove(), 220);
   }, 2600);
-}
-
-if (!env.supportsWebpEncode && el.webpOption) {
-  el.webpOption.remove();
 }
 
 if (env.canShareFiles && el.shareImageBtn) {
@@ -688,6 +686,21 @@ async function loadImageFile(file) {
       state.redactions = [];
       state.activeAction = null;
       resetZoom();
+
+      if (!state.userPickedFormat) {
+        const mimeLower = (file.type || '').toLowerCase();
+        if (/\.webp$/i.test(fileName) || mimeLower === 'image/webp') {
+          state.format = 'image/webp';
+        } else if (
+          /\.(jpe?g|heic|heif|avif)$/i.test(fileName) ||
+          /^image\/(jpeg|hei[cf]|avif)$/.test(mimeLower)
+        ) {
+          state.format = 'image/jpeg';
+        } else {
+          state.format = 'image/png';
+        }
+        el.exportFormatSelect.value = state.format;
+      }
 
       syncPrimaryCanvases(W, H);
 
@@ -1424,6 +1437,7 @@ el.brushSizeSlider.addEventListener('input', () => {
 
 el.exportFormatSelect.addEventListener('change', () => {
   state.format = el.exportFormatSelect.value;
+  state.userPickedFormat = true;
 });
 
 el.shareLinkBtn?.addEventListener('click', async () => {
@@ -1462,82 +1476,618 @@ function randomHex(len = 6) {
   return Array.from(arr, (b) => b.toString(16).padStart(2, '0')).join('').slice(0, len);
 }
 
+// Codificador VP8L (RFC 9649) local para gerar WebP real no Safari/iOS onde canvas.toBlob nao suporta WebP
+class Vp8lBitWriter {
+  constructor(initialBytes = 65536) {
+    this.buf = new Uint8Array(initialBytes);
+    this.bytePos = 0;
+    this.bitBuf = 0;
+    this.bitCount = 0;
+  }
+  grow(minExtra) {
+    let nextLen = this.buf.length * 2;
+    while (nextLen < this.bytePos + minExtra + 8) nextLen *= 2;
+    const next = new Uint8Array(nextLen);
+    next.set(this.buf);
+    this.buf = next;
+  }
+  writeBits(val, n) {
+    if (n === 0) return;
+    this.bitBuf |= (val & ((1 << n) - 1)) << this.bitCount;
+    this.bitCount += n;
+    while (this.bitCount >= 8) {
+      if (this.bytePos >= this.buf.length) this.grow(4096);
+      this.buf[this.bytePos++] = this.bitBuf & 0xff;
+      this.bitBuf >>>= 8;
+      this.bitCount -= 8;
+    }
+  }
+  finish() {
+    if (this.bitCount > 0) {
+      if (this.bytePos >= this.buf.length) this.grow(16);
+      this.buf[this.bytePos++] = this.bitBuf & 0xff;
+      this.bitBuf = 0;
+      this.bitCount = 0;
+    }
+    return this.buf.subarray(0, this.bytePos);
+  }
+}
+
+function reverseBits(val, len) {
+  let out = 0;
+  for (let i = 0; i < len; i++) {
+    out = (out << 1) | (val & 1);
+    val >>>= 1;
+  }
+  return out;
+}
+
+function computeHuffmanLengths(freqs, maxBits) {
+  const symbols = [];
+  for (let i = 0; i < freqs.length; i++) {
+    if (freqs[i] > 0) symbols.push({ sym: i, freq: freqs[i] });
+  }
+  const lengths = new Uint8Array(freqs.length);
+  if (symbols.length === 0) {
+    lengths[0] = 1;
+    return { lengths, active: [0] };
+  }
+  if (symbols.length === 1) {
+    lengths[symbols[0].sym] = 1;
+    return { lengths, active: [symbols[0].sym] };
+  }
+
+  const nodes = symbols.map((s) => ({ sym: s.sym, freq: s.freq, left: null, right: null }));
+  while (nodes.length > 1) {
+    nodes.sort((a, b) => a.freq - b.freq);
+    const a = nodes.shift();
+    const b = nodes.shift();
+    nodes.push({ sym: -1, freq: a.freq + b.freq, left: a, right: b });
+  }
+
+  const rawLens = [];
+  const walk = (node, depth) => {
+    if (node.sym >= 0) {
+      rawLens.push({ sym: node.sym, freq: node.freq, len: depth });
+      return;
+    }
+    walk(node.left, depth + 1);
+    walk(node.right, depth + 1);
+  };
+  walk(nodes[0], 0);
+
+  rawLens.sort((a, b) => a.len - b.len || b.freq - a.freq);
+  let clamped = false;
+  for (const item of rawLens) {
+    if (item.len > maxBits) {
+      item.len = maxBits;
+      clamped = true;
+    }
+  }
+
+  if (clamped) {
+    const target = 1 << maxBits;
+    let kraft = 0;
+    for (const item of rawLens) kraft += 1 << (maxBits - item.len);
+
+    while (kraft > target) {
+      for (let i = rawLens.length - 1; i >= 0; i--) {
+        if (rawLens[i].len < maxBits) {
+          kraft -= 1 << (maxBits - rawLens[i].len);
+          rawLens[i].len++;
+          kraft += 1 << (maxBits - rawLens[i].len);
+          if (kraft <= target) break;
+        }
+      }
+    }
+    while (kraft < target) {
+      for (let i = 0; i < rawLens.length; i++) {
+        if (rawLens[i].len > 1) {
+          const delta = 1 << (maxBits - rawLens[i].len);
+          if (kraft + delta <= target) {
+            rawLens[i].len--;
+            kraft += delta;
+            if (kraft === target) break;
+          }
+        }
+      }
+    }
+  }
+
+  const active = [];
+  for (const item of rawLens) {
+    lengths[item.sym] = item.len;
+    active.push(item.sym);
+  }
+  active.sort((a, b) => a - b);
+  return { lengths, active };
+}
+
+function buildCanonicalCodes(lengths) {
+  let maxLen = 0;
+  for (let i = 0; i < lengths.length; i++) {
+    if (lengths[i] > maxLen) maxLen = lengths[i];
+  }
+  const codes = new Uint16Array(lengths.length);
+  if (maxLen === 0) return codes;
+
+  const blCount = new Uint16Array(maxLen + 1);
+  for (let i = 0; i < lengths.length; i++) {
+    if (lengths[i] > 0) blCount[lengths[i]]++;
+  }
+
+  const nextCode = new Uint16Array(maxLen + 1);
+  let code = 0;
+  for (let bits = 1; bits <= maxLen; bits++) {
+    code = (code + blCount[bits - 1]) << 1;
+    nextCode[bits] = code;
+  }
+
+  for (let sym = 0; sym < lengths.length; sym++) {
+    const len = lengths[sym];
+    if (len > 0) codes[sym] = reverseBits(nextCode[len]++, len);
+  }
+  return codes;
+}
+
+const VP8L_CL_ORDER = [17, 18, 0, 1, 2, 3, 4, 5, 16, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
+
+function writeVp8lPrefixTree(bw, freqs) {
+  const { lengths, active } = computeHuffmanLengths(freqs, 15);
+
+  if (active.length <= 2 && active[active.length - 1] < 256) {
+    bw.writeBits(1, 1);
+    bw.writeBits(active.length - 1, 1);
+    const s0 = active[0];
+    if (s0 <= 1) {
+      bw.writeBits(0, 1);
+      bw.writeBits(s0, 1);
+    } else {
+      bw.writeBits(1, 1);
+      bw.writeBits(s0, 8);
+    }
+    if (active.length === 2) {
+      bw.writeBits(active[1], 8);
+      const codes = new Uint16Array(freqs.length);
+      const outLens = new Uint8Array(freqs.length);
+      outLens[active[0]] = 1;
+      outLens[active[1]] = 1;
+      codes[active[0]] = 0;
+      codes[active[1]] = 1;
+      return { codes, lengths: outLens };
+    }
+    return { codes: new Uint16Array(freqs.length), lengths: new Uint8Array(freqs.length) };
+  }
+
+  bw.writeBits(0, 1);
+  const clTokens = [];
+  let i = 0;
+  while (i < lengths.length) {
+    const v = lengths[i];
+    if (v === 0) {
+      let run = 1;
+      while (i + run < lengths.length && lengths[i + run] === 0 && run < 138) run++;
+      if (run >= 11) {
+        clTokens.push({ sym: 18, extra: run - 11, extraBits: 7 });
+        i += run;
+      } else if (run >= 3) {
+        clTokens.push({ sym: 17, extra: run - 3, extraBits: 3 });
+        i += run;
+      } else {
+        clTokens.push({ sym: 0, extra: 0, extraBits: 0 });
+        i++;
+      }
+    } else {
+      clTokens.push({ sym: v, extra: 0, extraBits: 0 });
+      i++;
+      let run = 0;
+      while (i + run < lengths.length && lengths[i + run] === v && run < 6) run++;
+      if (run >= 3) {
+        clTokens.push({ sym: 16, extra: run - 3, extraBits: 2 });
+        i += run;
+      }
+    }
+  }
+
+  const clFreqs = new Uint32Array(19);
+  for (const t of clTokens) clFreqs[t.sym]++;
+  let nonZeroCl = 0;
+  for (let k = 0; k < 19; k++) if (clFreqs[k] > 0) nonZeroCl++;
+  if (nonZeroCl === 1) {
+    for (let k = 0; k < 19; k++) {
+      if (clFreqs[k] === 0) {
+        clFreqs[k] = 1;
+        break;
+      }
+    }
+  }
+
+  const { lengths: clLengths } = computeHuffmanLengths(clFreqs, 7);
+  const clCodes = buildCanonicalCodes(clLengths);
+
+  let numCodeLengths = 19;
+  while (numCodeLengths > 4 && clLengths[VP8L_CL_ORDER[numCodeLengths - 1]] === 0) {
+    numCodeLengths--;
+  }
+
+  bw.writeBits(numCodeLengths - 4, 4);
+  for (let k = 0; k < numCodeLengths; k++) {
+    bw.writeBits(clLengths[VP8L_CL_ORDER[k]], 3);
+  }
+  bw.writeBits(0, 1);
+
+  for (const t of clTokens) {
+    bw.writeBits(clCodes[t.sym], clLengths[t.sym]);
+    if (t.extraBits > 0) bw.writeBits(t.extra, t.extraBits);
+  }
+
+  return { codes: buildCanonicalCodes(lengths), lengths };
+}
+
+function encodeVp8lLength(len) {
+  if (len <= 4) return { sym: 256 + (len - 1), extraBits: 0, extraVal: 0 };
+  const l = len - 1;
+  const msb = 31 - Math.clz32(l);
+  const extraBits = msb - 1;
+  const secondBit = (l >>> extraBits) & 1;
+  return {
+    sym: 256 + 2 * msb + secondBit,
+    extraBits,
+    extraVal: l & ((1 << extraBits) - 1),
+  };
+}
+
+function encodeWebpLosslessInPlace(rgba, width, height) {
+  const numPixels = width * height;
+  let hasAlpha = false;
+
+  for (let o = 0; o < rgba.length; o += 4) {
+    const g = rgba[o + 1];
+    rgba[o] = (rgba[o] - g) & 0xff;
+    rgba[o + 2] = (rgba[o + 2] - g) & 0xff;
+    if (rgba[o + 3] !== 255) hasAlpha = true;
+  }
+
+  const rowStride = width * 4;
+  for (let y = height - 1; y >= 0; y--) {
+    const rowBase = y * rowStride;
+    for (let x = width - 1; x >= 0; x--) {
+      const o = rowBase + x * 4;
+      let pR = 0;
+      let pG = 0;
+      let pB = 0;
+      let pA = 255;
+      if (x > 0) {
+        pR = rgba[o - 4];
+        pG = rgba[o - 3];
+        pB = rgba[o - 2];
+        pA = rgba[o - 1];
+      } else if (y > 0) {
+        const u = o - rowStride;
+        pR = rgba[u];
+        pG = rgba[u + 1];
+        pB = rgba[u + 2];
+        pA = rgba[u + 3];
+      }
+      rgba[o] = (rgba[o] - pR) & 0xff;
+      rgba[o + 1] = (rgba[o + 1] - pG) & 0xff;
+      rgba[o + 2] = (rgba[o + 2] - pB) & 0xff;
+      rgba[o + 3] = (rgba[o + 3] - pA) & 0xff;
+    }
+  }
+
+  const px32 = new Uint32Array(rgba.buffer, rgba.byteOffset, numPixels);
+  const freqG = new Uint32Array(280);
+  const freqR = new Uint32Array(256);
+  const freqB = new Uint32Array(256);
+  const freqA = new Uint32Array(256);
+  const freqD = new Uint32Array(40);
+
+  let p = 0;
+  while (p < numPixels) {
+    if (p > 0 && px32[p] === px32[p - 1]) {
+      const target = px32[p - 1];
+      let run = 1;
+      while (p + run < numPixels && run < 4096 && px32[p + run] === target) run++;
+      if (run >= 3) {
+        freqG[encodeVp8lLength(run).sym]++;
+        freqD[1]++;
+        p += run;
+        continue;
+      }
+    }
+    const o = p * 4;
+    freqR[rgba[o]]++;
+    freqG[rgba[o + 1]]++;
+    freqB[rgba[o + 2]]++;
+    freqA[rgba[o + 3]]++;
+    p++;
+  }
+
+  const bw = new Vp8lBitWriter(Math.max(8192, numPixels >> 1));
+  bw.writeBits(0x2f, 8);
+  bw.writeBits(width - 1, 14);
+  bw.writeBits(height - 1, 14);
+  bw.writeBits(hasAlpha ? 1 : 0, 1);
+  bw.writeBits(0, 3);
+
+  bw.writeBits(1, 1);
+  bw.writeBits(2, 2);
+  bw.writeBits(1, 1);
+  bw.writeBits(0, 2);
+  bw.writeBits(8 - 2, 3);
+  bw.writeBits(0, 1);
+
+  const subG = new Uint32Array(280);
+  subG[1] = 1;
+  const subZ = new Uint32Array(256);
+  subZ[0] = 1;
+  const subA = new Uint32Array(256);
+  subA[255] = 1;
+  const subD = new Uint32Array(40);
+  subD[0] = 1;
+  writeVp8lPrefixTree(bw, subG);
+  writeVp8lPrefixTree(bw, subZ);
+  writeVp8lPrefixTree(bw, subZ);
+  writeVp8lPrefixTree(bw, subA);
+  writeVp8lPrefixTree(bw, subD);
+  bw.writeBits(0, 1);
+
+  bw.writeBits(0, 1);
+  bw.writeBits(0, 1);
+
+  const treeG = writeVp8lPrefixTree(bw, freqG);
+  const treeR = writeVp8lPrefixTree(bw, freqR);
+  const treeB = writeVp8lPrefixTree(bw, freqB);
+  const treeA = writeVp8lPrefixTree(bw, freqA);
+  const treeD = writeVp8lPrefixTree(bw, freqD);
+
+  p = 0;
+  while (p < numPixels) {
+    if (p > 0 && px32[p] === px32[p - 1]) {
+      const target = px32[p - 1];
+      let run = 1;
+      while (p + run < numPixels && run < 4096 && px32[p + run] === target) run++;
+      if (run >= 3) {
+        const ls = encodeVp8lLength(run);
+        bw.writeBits(treeG.codes[ls.sym], treeG.lengths[ls.sym]);
+        if (ls.extraBits > 0) bw.writeBits(ls.extraVal, ls.extraBits);
+        bw.writeBits(treeD.codes[1], treeD.lengths[1]);
+        p += run;
+        continue;
+      }
+    }
+    const o = p * 4;
+    bw.writeBits(treeG.codes[rgba[o + 1]], treeG.lengths[rgba[o + 1]]);
+    bw.writeBits(treeR.codes[rgba[o]], treeR.lengths[rgba[o]]);
+    bw.writeBits(treeB.codes[rgba[o + 2]], treeB.lengths[rgba[o + 2]]);
+    bw.writeBits(treeA.codes[rgba[o + 3]], treeA.lengths[rgba[o + 3]]);
+    p++;
+  }
+
+  const vp8l = bw.finish();
+  const pad = vp8l.length & 1;
+  const riffPayloadLen = 4 + 8 + vp8l.length + pad;
+  const out = new Uint8Array(8 + riffPayloadLen);
+  const dv = new DataView(out.buffer);
+  out.set([0x52, 0x49, 0x46, 0x46], 0);
+  dv.setUint32(4, riffPayloadLen, true);
+  out.set([0x57, 0x45, 0x42, 0x50], 8);
+  out.set([0x56, 0x50, 0x38, 0x4c], 12);
+  dv.setUint32(16, vp8l.length, true);
+  out.set(vp8l, 20);
+  return out;
+}
+
+// Empacota JPEG limpo em um documento PDF 1.4 sem dicionarios /Info ou /Metadata
+function buildCleanPdfFromJpeg(jpegBytes, imgW, imgH) {
+  const pageW = 595.28;
+  const pageH = Number(((imgH / Math.max(1, imgW)) * pageW).toFixed(2));
+  const contentStr = `q\n${pageW} 0 0 ${pageH} 0 0 cm\n/Im0 Do\nQ\n`;
+
+  const enc = new TextEncoder();
+  const chunks = [];
+  const offsets = [0];
+  let cursor = 0;
+
+  const pushStr = (s) => {
+    const b = enc.encode(s);
+    chunks.push(b);
+    cursor += b.length;
+  };
+  const pushBytes = (b) => {
+    chunks.push(b);
+    cursor += b.length;
+  };
+
+  pushStr('%PDF-1.4\n%\xFF\xFF\xFF\xFF\n');
+
+  offsets[1] = cursor;
+  pushStr('1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n');
+
+  offsets[2] = cursor;
+  pushStr('2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n');
+
+  offsets[3] = cursor;
+  pushStr(
+    `3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pageW} ${pageH}] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>\nendobj\n`
+  );
+
+  offsets[4] = cursor;
+  pushStr(
+    `4 0 obj\n<< /Type /XObject /Subtype /Image /Width ${imgW} /Height ${imgH} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpegBytes.length} >>\nstream\n`
+  );
+  pushBytes(jpegBytes);
+  pushStr('\nendstream\nendobj\n');
+
+  const contentBytes = enc.encode(contentStr);
+  offsets[5] = cursor;
+  pushStr(`5 0 obj\n<< /Length ${contentBytes.length} >>\nstream\n`);
+  pushBytes(contentBytes);
+  pushStr('\nendstream\nendobj\n');
+
+  const xrefPos = cursor;
+  pushStr('xref\n0 6\n0000000000 65535 f \n');
+  for (let i = 1; i <= 5; i++) {
+    pushStr(`${String(offsets[i]).padStart(10, '0')} 00000 n \n`);
+  }
+  pushStr(`trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${xrefPos}\n%%EOF\n`);
+
+  const out = new Uint8Array(cursor);
+  let pos = 0;
+  for (const c of chunks) {
+    out.set(c, pos);
+    pos += c.length;
+  }
+  return out;
+}
+
 function buildCleanExport() {
   return new Promise((resolve) => {
+    const W = committedCanvas.width;
+    const H = committedCanvas.height;
     const outCanvas = document.createElement('canvas');
-    outCanvas.width = committedCanvas.width;
-    outCanvas.height = committedCanvas.height;
+    outCanvas.width = W;
+    outCanvas.height = H;
     const octx = outCanvas.getContext('2d');
 
-    if (state.format === 'image/jpeg') {
+    if (state.format === 'image/jpeg' || state.format === 'application/pdf') {
       octx.fillStyle = '#ffffff';
-      octx.fillRect(0, 0, outCanvas.width, outCanvas.height);
+      octx.fillRect(0, 0, W, H);
     }
     octx.drawImage(committedCanvas, 0, 0);
 
-    const extMap = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp' };
+    const extMap = {
+      'image/png': 'png',
+      'image/jpeg': 'jpg',
+      'image/webp': 'webp',
+      'application/pdf': 'pdf',
+    };
 
-    const finalize = (blob, fallbackMime) => {
+    const finalize = (blob, mime) => {
       outCanvas.width = 1;
       outCanvas.height = 1;
       if (!blob) {
         resolve(null);
         return;
       }
-      const actualMime = blob.type || fallbackMime;
-      const ext = extMap[actualMime] || 'png';
+      const ext = extMap[mime] || 'png';
       const baseName = el.anonNameToggle.checked
         ? `doc_${randomHex(6)}`
         : `${state.originalName}_limpo`;
       resolve({
         blob,
-        mime: actualMime,
+        mime,
         fileName: `${baseName}.${ext}`,
       });
     };
 
+    if (state.format === 'application/pdf') {
+      outCanvas.toBlob(
+        async (jpgBlob) => {
+          if (!jpgBlob) {
+            finalize(null, 'application/pdf');
+            return;
+          }
+          try {
+            const jpgBytes = new Uint8Array(await jpgBlob.arrayBuffer());
+            const pdfBytes = buildCleanPdfFromJpeg(jpgBytes, W, H);
+            finalize(new Blob([pdfBytes], { type: 'application/pdf' }), 'application/pdf');
+          } catch {
+            finalize(null, 'application/pdf');
+          }
+        },
+        'image/jpeg',
+        0.94
+      );
+      return;
+    }
+
+    if (state.format === 'image/webp') {
+      const encodeSoftwareWebp = () => {
+        try {
+          const imgData = octx.getImageData(0, 0, W, H);
+          const webpBytes = encodeWebpLosslessInPlace(imgData.data, W, H);
+          finalize(new Blob([webpBytes], { type: 'image/webp' }), 'image/webp');
+        } catch {
+          finalize(null, 'image/webp');
+        }
+      };
+
+      if (!env.supportsWebpEncode) {
+        encodeSoftwareWebp();
+        return;
+      }
+
+      outCanvas.toBlob(
+        (blob) => {
+          if (blob && blob.type === 'image/webp') {
+            finalize(blob, 'image/webp');
+          } else {
+            encodeSoftwareWebp();
+          }
+        },
+        'image/webp',
+        0.92
+      );
+      return;
+    }
+
     outCanvas.toBlob(
       (blob) => {
         if (blob) {
-          finalize(blob, state.format);
+          finalize(blob, blob.type || state.format);
         } else {
           outCanvas.toBlob((pngBlob) => finalize(pngBlob, 'image/png'), 'image/png', 1.0);
         }
       },
       state.format,
-      0.95
+      0.94
     );
   });
 }
 
 el.downloadBtn.addEventListener('click', async () => {
-  if (!state.img) return;
-  const result = await buildCleanExport();
-  if (!result) {
-    showToast('Falha ao gerar imagem limpa.', true);
-    return;
-  }
+  if (!state.img || state.exporting) return;
+  state.exporting = true;
+  el.downloadBtn.disabled = true;
+  try {
+    const result = await buildCleanExport();
+    if (!result) {
+      showToast('Falha ao gerar arquivo limpo.', true);
+      return;
+    }
 
-  const url = URL.createObjectURL(result.blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = result.fileName;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 4000);
-  showToast(`Salvo sem metadados: ${result.fileName}`);
+    const url = URL.createObjectURL(result.blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = result.fileName;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+    showToast(
+      env.isIOS
+        ? `Salvo em Arquivos: ${result.fileName}`
+        : `Salvo sem metadados: ${result.fileName}`
+    );
+  } finally {
+    state.exporting = false;
+    if (state.img) el.downloadBtn.disabled = false;
+  }
 });
 
 el.shareImageBtn?.addEventListener('click', async () => {
-  if (!state.img) return;
-  const result = await buildCleanExport();
-  if (!result) {
-    showToast('Falha ao preparar imagem.', true);
-    return;
-  }
-
+  if (!state.img || state.exporting) return;
+  state.exporting = true;
+  el.shareImageBtn.disabled = true;
   try {
+    const result = await buildCleanExport();
+    if (!result) {
+      showToast('Falha ao preparar arquivo.', true);
+      return;
+    }
+
     const cleanFile = new File([result.blob], result.fileName, { type: result.mime });
     if (navigator.canShare && navigator.canShare({ files: [cleanFile] })) {
       await navigator.share({
@@ -1545,10 +2095,21 @@ el.shareImageBtn?.addEventListener('click', async () => {
         title: result.fileName,
       });
     } else {
-      el.downloadBtn.click();
+      const url = URL.createObjectURL(result.blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = result.fileName;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 4000);
+      showToast(`Salvo sem metadados: ${result.fileName}`);
     }
   } catch (err) {
     if (err && err.name === 'AbortError') return;
     showToast('Não foi possível abrir o compartilhamento.', true);
+  } finally {
+    state.exporting = false;
+    if (state.img && el.shareImageBtn) el.shareImageBtn.disabled = false;
   }
 });
