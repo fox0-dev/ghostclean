@@ -1,0 +1,91 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 290" width="100%" height="100%" role="img" aria-label="Comparativo binario antes e depois do GhostClean">
+  <style>
+    .sans { font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    .mono { font-family: "SFMono-Regular", Menlo, Monaco, Consolas, "Liberation Mono", monospace; }
+  </style>
+
+  <rect width="1120" height="290" fill="#f4f4f0" stroke="#111111" stroke-width="1.5" />
+
+  <!-- Bloco 1: Arquivo Original -->
+  <g transform="translate(28, 26)">
+    <rect x="0" y="0" width="330" height="238" fill="#ffffff" stroke="#c81e1e" stroke-width="1.5" />
+    <rect x="0" y="0" width="330" height="34" fill="#fef2f2" />
+    <line x1="0" y1="34" x2="330" y2="34" stroke="#fca5a5" stroke-width="1" />
+    <text x="14" y="21" class="mono" font-size="11" font-weight="700" fill="#c81e1e">1. ARQUIVO ORIGINAL DO CELULAR</text>
+
+    <g transform="translate(14, 52)" class="mono" font-size="11">
+      <rect x="0" y="0" width="302" height="32" fill="#fef2f2" stroke="#fca5a5" />
+      <text x="10" y="20" fill="#c81e1e" font-weight="700">[FF E1] APP1 EXIF + Coordenadas GPS</text>
+
+      <rect x="0" y="40" width="302" height="32" fill="#fef2f2" stroke="#fca5a5" />
+      <text x="10" y="60" fill="#c81e1e" font-weight="700">[IFD1] Miniatura original sem corte</text>
+
+      <rect x="0" y="80" width="302" height="32" fill="#fef2f2" stroke="#fca5a5" />
+      <text x="10" y="100" fill="#c81e1e" font-weight="700">[XMP/IPTC] Aparelho, data e software</text>
+
+      <rect x="0" y="120" width="302" height="32" fill="#f4f4f0" stroke="#b8b8ae" />
+      <text x="10" y="140" fill="#111111" font-weight="600">[DADOS DE IMAGEM] CPF/PIX visiveis</text>
+
+      <text x="0" y="172" font-size="10.5" fill="#767670">Nome: IMG_20261203_WhatsApp.jpg</text>
+    </g>
+  </g>
+
+  <!-- Seta 1 -->
+  <g transform="translate(366, 130)">
+    <line x1="0" y1="15" x2="38" y2="15" stroke="#111111" stroke-width="2" />
+    <polygon points="36,9 46,15 36,21" fill="#111111" />
+  </g>
+
+  <!-- Bloco 2: Motor Local -->
+  <g transform="translate(420, 26)">
+    <rect x="5" y="5" width="280" height="238" fill="#111111" />
+    <rect x="0" y="0" width="280" height="238" fill="#ffffff" stroke="#111111" stroke-width="1.5" />
+    <rect x="0" y="0" width="280" height="34" fill="#111111" />
+    <text x="14" y="21" class="mono" font-size="11" font-weight="700" fill="#ffffff">2. MOTOR GHOSTCLEAN (RAM)</text>
+
+    <g transform="translate(16, 54)" class="sans" font-size="12.5" fill="#111111">
+      <text x="0" y="14" font-weight="700">Leitura via DataView</text>
+      <text x="0" y="32" font-size="11.5" fill="#555550">Audita tags TIFF, GPS, PNG e HEIC.</text>
+
+      <line x1="0" y1="48" x2="248" y2="48" stroke="#e2e2da" />
+
+      <text x="0" y="68" font-weight="700">Censura Destrutiva</text>
+      <text x="0" y="86" font-size="11.5" fill="#555550">Subamostragem multi-estagio nos</text>
+      <text x="0" y="102" font-size="11.5" fill="#555550">pixels antes de gravar no canvas.</text>
+
+      <line x1="0" y1="118" x2="248" y2="118" stroke="#e2e2da" />
+
+      <text x="0" y="138" font-weight="700">Reconstrução Limpa</text>
+      <text x="0" y="156" font-size="11.5" fill="#555550">Gera novo Blob descartando bytes</text>
+      <text x="0" y="172" font-size="11.5" fill="#555550">antigos de metadados e miniaturas.</text>
+    </g>
+  </g>
+
+  <!-- Seta 2 -->
+  <g transform="translate(712, 130)">
+    <line x1="0" y1="15" x2="38" y2="15" stroke="#111111" stroke-width="2" />
+    <polygon points="36,9 46,15 36,21" fill="#111111" />
+  </g>
+
+  <!-- Bloco 3: Saida Limpa -->
+  <g transform="translate(764, 26)">
+    <rect x="0" y="0" width="328" height="238" fill="#ffffff" stroke="#15803d" stroke-width="1.5" />
+    <rect x="0" y="0" width="328" height="34" fill="#f0fdf4" />
+    <line x1="0" y1="34" x2="328" y2="34" stroke="#86efac" stroke-width="1" />
+    <text x="14" y="21" class="mono" font-size="11" font-weight="700" fill="#15803d">3. COPIA PRONTA PARA ENVIO</text>
+
+    <g transform="translate(14, 54)" class="mono" font-size="11">
+      <rect x="0" y="0" width="300" height="36" fill="#f0fdf4" stroke="#86efac" />
+      <text x="10" y="22" fill="#15803d" font-weight="700">[CABECALHO PURO] Zero EXIF / Zero GPS</text>
+
+      <rect x="0" y="46" width="300" height="36" fill="#f0fdf4" stroke="#86efac" />
+      <text x="10" y="68" fill="#15803d" font-weight="700">[MATRIZ DE PIXELS] Censura fundida</text>
+
+      <rect x="0" y="92" width="300" height="36" fill="#f0fdf4" stroke="#86efac" />
+      <text x="10" y="114" fill="#15803d" font-weight="700">[HASH ALEATORIO] Origem desvinculada</text>
+
+      <text x="0" y="156" font-size="10.5" fill="#15803d" font-weight="700">Saida: doc_94b1e0.png</text>
+      <text x="0" y="172" font-size="10.5" fill="#555550">Pronta para WhatsApp, e-mail ou redes</text>
+    </g>
+  </g>
+</svg>

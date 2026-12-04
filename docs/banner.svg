@@ -1,0 +1,150 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 360" width="100%" height="100%" role="img" aria-label="GhostClean - Inspecao de EXIF e Censura Local">
+  <defs>
+    <pattern id="dotGrid" width="18" height="18" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1" fill="#d4d4cc" />
+    </pattern>
+    <style>
+      .sans { font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+      .mono { font-family: "SFMono-Regular", Menlo, Monaco, Consolas, "Liberation Mono", monospace; }
+      @keyframes scanSweep {
+        0%, 10% { transform: translateY(0px); opacity: 0.95; }
+        54%, 64% { transform: translateY(152px); opacity: 0.95; }
+        72%, 88% { transform: translateY(152px); opacity: 0; }
+        94%, 100% { transform: translateY(0px); opacity: 0.95; }
+      }
+      @keyframes redactBar1 {
+        0%, 16% { transform: scaleX(0); }
+        25%, 84% { transform: scaleX(1); }
+        92%, 100% { transform: scaleX(0); }
+      }
+      @keyframes redactBar2 {
+        0%, 29% { transform: scaleX(0); }
+        38%, 84% { transform: scaleX(1); }
+        92%, 100% { transform: scaleX(0); }
+      }
+      @keyframes redactBar3 {
+        0%, 42% { transform: scaleX(0); }
+        51%, 84% { transform: scaleX(1); }
+        92%, 100% { transform: scaleX(0); }
+      }
+      @keyframes badgePulse {
+        0%, 100% { opacity: 1; }
+        50% { opacity: 0.45; }
+      }
+      .scanner { animation: scanSweep 6.8s ease-in-out infinite; }
+      .mask-1 { transform-origin: 16px 87px; animation: redactBar1 6.8s cubic-bezier(0.22, 1, 0.36, 1) infinite; }
+      .mask-2 { transform-origin: 16px 137px; animation: redactBar2 6.8s cubic-bezier(0.22, 1, 0.36, 1) infinite; }
+      .mask-3 { transform-origin: 16px 187px; animation: redactBar3 6.8s cubic-bezier(0.22, 1, 0.36, 1) infinite; }
+      .live-dot { animation: badgePulse 2.2s ease-in-out infinite; }
+    </style>
+  </defs>
+
+  <!-- Fundo papel tecnico -->
+  <rect width="1200" height="360" fill="#f4f4f0" />
+  <rect x="16" y="16" width="1168" height="328" fill="url(#dotGrid)" stroke="#111111" stroke-width="1.5" />
+
+  <!-- Marcas de registro nos cantos -->
+  <g class="mono" font-size="14" font-weight="700" fill="#767670">
+    <text x="28" y="38">+</text>
+    <text x="1162" y="38">+</text>
+    <text x="28" y="332">+</text>
+    <text x="1162" y="332">+</text>
+  </g>
+
+  <!-- Coluna Esquerda: Identidade Editorial -->
+  <g transform="translate(56, 62)">
+    <rect x="0" y="0" width="234" height="24" fill="#111111" />
+    <circle class="live-dot" cx="14" cy="12" r="3.5" fill="#c81e1e" />
+    <text x="26" y="16" class="mono" font-size="10.5" font-weight="700" fill="#ffffff" letter-spacing="1.2">100% NA MEMORIA LOCAL</text>
+
+    <!-- Wordmark -->
+    <g transform="translate(0, 52)">
+      <rect x="0" y="4" width="38" height="36" fill="#111111" />
+      <rect x="6" y="19" width="26" height="6" fill="#c81e1e" />
+      <text x="50" y="35" class="sans" font-size="42" font-weight="900" fill="#111111" letter-spacing="-1.4">GHOSTCLEAN</text>
+    </g>
+
+    <text x="0" y="122" class="sans" font-size="18" font-weight="700" fill="#111111">
+      Inspeção binária de EXIF, remoção de GPS e censura irreversível.
+    </text>
+    <text x="0" y="150" class="sans" font-size="14" fill="#4a4a46">
+      Limpe coordenadas de localização, série da câmera e dados sensíveis em fotos e
+    </text>
+    <text x="0" y="170" class="sans" font-size="14" fill="#4a4a46">
+      comprovantes direto no navegador — sem upload para nenhum servidor.
+    </text>
+
+    <!-- Tags de especificacao -->
+    <g transform="translate(0, 204)" class="mono" font-size="11" font-weight="700">
+      <rect x="0" y="0" width="128" height="28" fill="#ffffff" stroke="#111111" stroke-width="1" />
+      <text x="14" y="18" fill="#111111">ZERO SERVIDOR</text>
+
+      <rect x="138" y="0" width="152" height="28" fill="#ffffff" stroke="#111111" stroke-width="1" />
+      <text x="152" y="18" fill="#111111">iOS · ANDROID · PC</text>
+
+      <rect x="300" y="0" width="166" height="28" fill="#ffffff" stroke="#111111" stroke-width="1" />
+      <text x="314" y="18" fill="#111111">JPG · PNG · WEBP · HEIC</text>
+
+      <rect x="476" y="0" width="96" height="28" fill="#111111" />
+      <text x="492" y="18" fill="#ffffff">PWA OFFLINE</text>
+    </g>
+  </g>
+
+  <!-- Coluna Direita: Cartao de Inspecao Animado -->
+  <g transform="translate(680, 48)">
+    <!-- Sombra dura estilo brutalista -->
+    <rect x="8" y="8" width="460" height="264" fill="#111111" />
+    <rect x="0" y="0" width="460" height="264" fill="#ffffff" stroke="#111111" stroke-width="1.5" />
+
+    <!-- Topo do cartao -->
+    <rect x="0" y="0" width="460" height="38" fill="#111111" />
+    <text x="16" y="23" class="mono" font-size="11" font-weight="700" fill="#ffffff" letter-spacing="0.8">INSPECAO DE BYTES // IMG_4021.HEIC</text>
+    <rect x="364" y="9" width="82" height="20" fill="#c81e1e" />
+    <text x="375" y="23" class="mono" font-size="10" font-weight="700" fill="#ffffff">RASTROS: 3</text>
+
+    <!-- Linhas de metadados e dados sensiveis -->
+    <g class="mono" font-size="12">
+      <!-- Linha 1 -->
+      <text x="18" y="72" font-size="10" font-weight="700" fill="#767670">COORDENADAS GPS (TAG 0x8825)</text>
+      <text x="18" y="92" font-weight="700" fill="#c81e1e">-23.56139, -46.65583  (Av. Paulista, SP)</text>
+      <line x1="18" y1="104" x2="442" y2="104" stroke="#e2e2da" stroke-width="1" />
+
+      <!-- Linha 2 -->
+      <text x="18" y="122" font-size="10" font-weight="700" fill="#767670">APARELHO / LENTE (IFD0)</text>
+      <text x="18" y="142" font-weight="700" fill="#111111">Apple iPhone 15 Pro · 24mm f/1.78</text>
+      <line x1="18" y1="154" x2="442" y2="154" stroke="#e2e2da" stroke-width="1" />
+
+      <!-- Linha 3 -->
+      <text x="18" y="172" font-size="10" font-weight="700" fill="#767670">CHAVE PIX / CPF NA IMAGEM</text>
+      <text x="18" y="192" font-weight="700" fill="#111111">CPF 123.456.789-00 · +55 (11) 99876-5432</text>
+      <line x1="18" y1="204" x2="442" y2="204" stroke="#e2e2da" stroke-width="1" />
+    </g>
+
+    <!-- Tarjas animadas de limpeza -->
+    <g class="mask-1">
+      <rect x="16" y="77" width="318" height="20" fill="#111111" />
+      <text x="24" y="91" class="mono" font-size="10.5" font-weight="700" fill="#ffffff">CABECALHO GPS REMOVIDO</text>
+    </g>
+    <g class="mask-2">
+      <rect x="16" y="127" width="292" height="20" fill="#111111" />
+      <text x="24" y="141" class="mono" font-size="10.5" font-weight="700" fill="#ffffff">TABELA EXIF DESCARTADA</text>
+    </g>
+    <g class="mask-3">
+      <rect x="16" y="177" width="340" height="20" fill="#111111" />
+      <rect x="20" y="181" width="12" height="12" fill="#444440" />
+      <rect x="34" y="181" width="12" height="12" fill="#2a2a28" />
+      <rect x="48" y="181" width="12" height="12" fill="#5a5a54" />
+      <text x="70" y="191" class="mono" font-size="10.5" font-weight="700" fill="#ffffff">PIXELS RE-GRAVADOS (MOSAICO)</text>
+    </g>
+
+    <!-- Linha de varredura -->
+    <g class="scanner">
+      <line x1="8" y1="54" x2="452" y2="54" stroke="#c81e1e" stroke-width="1.5" stroke-dasharray="5,3" />
+    </g>
+
+    <!-- Rodape do cartao -->
+    <rect x="16" y="218" width="428" height="32" fill="#f0fdf4" stroke="#86efac" stroke-width="1" />
+    <circle cx="32" cy="234" r="4" fill="#15803d" />
+    <text x="44" y="238" class="mono" font-size="11" font-weight="700" fill="#15803d">SAIDA: doc_8f3a1c.png (0 bytes de metadados)</text>
+  </g>
+</svg>
